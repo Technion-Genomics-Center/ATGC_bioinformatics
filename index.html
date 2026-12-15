@@ -122,6 +122,10 @@
   .ero ul{margin:0;padding-left:19px}
   .ero li{font-size:13.5px;color:var(--muted);line-height:1.62;margin:3px 0}
   .ero li b,.ero-main b{color:var(--ink);font-weight:600}
+  .exr{display:flex;flex-direction:column;gap:8px}
+  .exr a{display:inline-flex;align-items:center;gap:9px;align-self:flex-start;font-size:14px;font-weight:600;color:#1a7fc0;text-decoration:none;border:1px solid var(--line);background:#fff;border-radius:9px;padding:8px 13px;transition:.16s}
+  .exr a:hover{border-color:#9fd0ee;color:var(--ink);transform:translateY(-1px);box-shadow:0 6px 16px -10px rgba(40,157,224,.5)}
+  .exr a .exr-go{color:var(--muted);font-weight:400}
   .note{font-size:12px;color:var(--muted2);margin-top:14px;line-height:1.6}
   .ftr{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:flex-end;padding:18px 0 6px;color:var(--muted2);font-size:13px;border-top:1px solid var(--line);margin-top:8px}
   .atgc-bio .cta{display:inline-block;text-decoration:none;text-align:center;background:linear-gradient(135deg,var(--blue),#1c8bca);color:#fff;font-weight:600;padding:10px 18px;border-radius:10px;font-size:14px;cursor:pointer;border:0;font-family:var(--sans);box-shadow:0 8px 20px -10px rgba(40,157,224,.7)}
@@ -271,7 +275,7 @@ const SERVICES=[
    desc:"Single-cell expression: QC, dimensionality reduction, clustering and cell-type annotation. Integrated cell-type annotation using multiple independent approaches, including reference-based (SingleR), marker-based, and LLM-assisted methods. Results are compared to identify the most supported cell-type assignments.",
    tools:["Cell Ranger","Seurat","Scanpy","Harmony","UMAP","SingleR","LLM-based cell-type annotation","User-provided marker-based annotation"],
    tag:"54,562 cells · 8 cell types<br>10x Genomics 3' · mouse testis",render:renderUMAP},
-  {id:"visiumhd",ic:"sp",name:"Visium HD",
+  {id:"visiumhd",ic:"sp",name:"Spatial Transcriptomics – Visium HD",
    desc:"10x Genomics Visium HD spatial gene expression on FFPE tissue — whole-transcriptome capture mapped at single-cell scale, analysed in Seurat and delivered with Loupe Browser.",
    tools:["Space Ranger","Seurat","Loupe Browser"],
    tag:"10x Visium HD · FFPE<br>single-cell-scale spatial",render:renderVisiumHD},
@@ -320,6 +324,21 @@ const OUTPUTS={
   olink:{m:"<b>Main results file.</b> A normalised NPX matrix in .csv format, one row per sample and one column per protein assay.",i:["<b>Sample and assay QC report.</b> Per-sample NPX deviation, control performance and QC flags.","<b>Differential abundance table.</b> NPX log2 fold change with adjusted p-value for every protein.","<b>Volcano and PCA plots.</b> Group separation and the proteins driving it.","<b>Pathway enrichment</b> run with the panel itself as the background set."]}
 };
 
+/* Example reports, per service: shown in a box right below "Expected result output".
+   REPORT_BASE is where the report .html files are hosted (WordPress media library). */
+const REPORT_BASE="https://atgc.net.technion.ac.il/wp-content/uploads/2026/12/";
+const REPORTS={
+  rnaseq:[{f:"Example_RNAseq_Analysis_Report.html",t:"RNA-seq Analysis – Example Report"}],
+  scrna:[{f:"Example_SingleCell_Flex_Analysis_Report.html",t:"Single-Cell (10x) Analysis – Example Report"}],
+  visiumhd:[{f:"Example_VisiumHD_Spatial_Analysis_Report.html",t:"Visium HD (10x) – Example Report"}],
+  meta16s:[{f:"Example_16S_Microbiome_Analysis_Report.html",t:"16S rRNA Microbiome Analysis – Example Report"}],
+  methyl:[{f:"Example_RRBS_Methylation_Analysis_Report.html",t:"RRBS Methylation Analysis – Example Report"}],
+  assembly:[
+    {f:"Example_Nanopore_Hybrid_Assembly_Variant_analysis_Report.html",t:"Nanopore Hybrid Assembly &amp; Strain Variant Analysis – Example Report"},
+    {f:"Example_Nanopore_Bacterial_Comparison_Report.html",t:"Nanopore Bacterial Genome Comparison – Example Report"}
+  ]
+};
+
 function select(s){
   const head=document.getElementById('r-head');
   const bl=document.getElementById('backlink');if(bl)bl.hidden=!!s.landing;
@@ -333,6 +352,10 @@ function select(s){
   }
   const body=document.getElementById('r-body');body.innerHTML='';hideTip();
   s.render(body);
+  const rp=REPORTS[s.id];
+  if(rp){const r=document.createElement('div');r.className='ero';
+    r.innerHTML='<p class="ero-h">Example Report</p><div class="exr">'+rp.map(x=>'<a href="'+REPORT_BASE+x.f+'" target="_blank" rel="noopener">'+x.t+' <span class="exr-go" aria-hidden="true">&#8599;</span></a>').join('')+'</div>';
+    body.insertBefore(r,body.firstChild);}
   const o=OUTPUTS[s.id];
   if(o){const d=document.createElement('div');d.className='ero';
     d.innerHTML='<p class="ero-h">Expected result output</p><p class="ero-main">'+o.m+'</p><ul>'+o.i.map(x=>'<li>'+x+'</li>').join('')+'</ul>';
@@ -360,7 +383,7 @@ function renderLanding(body){
        <div class="svc-grid">
          <button class="svc-btn" onclick="selectById('rnaseq')"><span class="svc-name">RNA-seq (bulk)</span><span class="svc-go" aria-hidden="true">&rarr;</span></button>
          <button class="svc-btn" onclick="selectById('scrna')"><span class="svc-name">scRNA-seq</span><span class="svc-go" aria-hidden="true">&rarr;</span></button>
-         <button class="svc-btn" onclick="selectById('visiumhd')"><span class="svc-name">Visium HD</span><span class="svc-go" aria-hidden="true">&rarr;</span></button>
+         <button class="svc-btn" onclick="selectById('visiumhd')"><span class="svc-name">Spatial Transcriptomics</span><span class="svc-go" aria-hidden="true">&rarr;</span></button>
        </div>
      </section>
      <section class="svc-group" style="--g:#fda13c">
