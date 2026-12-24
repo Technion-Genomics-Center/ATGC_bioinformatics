@@ -74,7 +74,8 @@
   .grid2{display:grid;grid-template-columns:1.55fr 1fr;gap:24px;align-items:start}
   @media(max-width:880px){.grid2{grid-template-columns:minmax(0,1fr) !important}} /* some panels set their column ratio inline */
   @media(min-width:881px){.grid2.even{grid-template-columns:1fr 1fr}}
-  .figscroll{overflow-x:auto}.figscroll>.fig{min-width:640px}
+  .figscroll{overflow-x:auto}.figscroll>.fig{min-width:460px}
+  .plotkey{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:flex-start;margin-top:12px}.plotkey>div{min-width:130px}
   .rkey{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-family:var(--mono);font-size:11px;color:var(--muted)}
   .rkey span{display:inline-flex;align-items:center;gap:6px}.rkey i{width:11px;height:11px;border-radius:3px}
 
@@ -493,30 +494,28 @@ function renderRNAseq(body){
         </div>
      </div>
    </div>
-   <div class="panel" style="margin-top:16px">
+   <div class="grid2 even" style="margin-top:16px;gap:16px;align-items:stretch">
+   <div class="panel">
       <p class="panel-title">GSEA dot plot</p>
       <p class="panel-sub" id="gtitle">Hallmark · MSigDB — top enriched sets · each dot = a gene set (position = NES, size = set size, color = FDR q)</p>
-      <div style="display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start">
-        <div class="fig" id="gdot" style="flex:1.6;min-width:340px"></div>
-        <div style="flex:1;min-width:190px">
-          <div style="font-family:var(--mono);font-size:11px;color:var(--muted);margin-bottom:5px">collection</div>
-          <select id="gcoll"><option value="Hallmark · MSigDB">Hallmark · MSigDB</option><option value="GO · biological process">GO · biological process</option><option value="KEGG · pathways">KEGG · pathways</option><option value="Reactome">Reactome</option></select>
-          <div style="margin-top:16px">
-            <div style="font-family:var(--mono);font-size:11px;color:var(--muted);margin-bottom:5px">FDR q-value (color)</div>
-            <div class="colorbar" style="background:linear-gradient(90deg,#f6c6dd,#e82281,#9b0e3e)"></div>
-            <div class="cbrow"><span>n.s.</span><span>more significant</span></div>
-            <div style="display:flex;align-items:center;gap:16px;margin-top:14px;font-family:var(--mono);font-size:11px;color:var(--muted)">
-              <span style="display:inline-flex;align-items:center;gap:6px"><svg width="14" height="14"><circle cx="7" cy="7" r="3" fill="#b9c6d2"/></svg> small set</span>
-              <span style="display:inline-flex;align-items:center;gap:6px"><svg width="24" height="24"><circle cx="12" cy="12" r="8" fill="#b9c6d2"/></svg> large set</span>
-            </div>
-          </div>
-        </div>
+      <div class="fig" id="gdot"></div>
+      <div class="plotkey">
+        <div style="flex:1.25"><div style="font-family:var(--mono);font-size:11px;color:var(--muted);margin-bottom:5px">collection</div><select id="gcoll"><option value="Hallmark · MSigDB">Hallmark · MSigDB</option><option value="GO · biological process">GO · biological process</option><option value="KEGG · pathways">KEGG · pathways</option><option value="Reactome">Reactome</option></select></div>
+        <div style="flex:1"><div style="font-family:var(--mono);font-size:11px;color:var(--muted);margin-bottom:5px">FDR q-value (color)</div>
+          <div class="colorbar" style="background:linear-gradient(90deg,#f6c6dd,#e82281,#9b0e3e)"></div>
+          <div class="cbrow"><span>n.s.</span><span>more significant</span></div></div>
+        <div style="flex:none"><div style="font-family:var(--mono);font-size:11px;color:var(--muted);margin-bottom:5px">set size</div>
+          <span style="display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:11px;color:var(--muted)">small <svg width="10" height="10"><circle cx="5" cy="5" r="3" fill="#b9c6d2"/></svg><svg width="18" height="18"><circle cx="9" cy="9" r="8" fill="#b9c6d2"/></svg> large</span></div>
       </div>
    </div>
-   <div class="panel" id="p-act" style="margin-top:16px">
+   <div class="panel" id="p-act">
      <p class="panel-title">Pathway activity per sample</p>
      <p class="panel-sub">Hallmark score of every sample, row z-score. Shows whether a pathway changes in all samples or only in a few.</p>
      <div class="figscroll"><div class="fig" id="gact"></div></div>
+     <div class="plotkey"><div style="flex:0 1 240px"><div style="font-family:var(--mono);font-size:11px;color:var(--muted);margin-bottom:5px">z-score (color)</div>
+       <div class="colorbar" style="background:linear-gradient(90deg,#289de0,#fff,#e73334)"></div>
+       <div class="cbrow"><span>−2 lower</span><span>0</span><span>higher 2</span></div></div></div>
+   </div>
    </div>
    <div class="grid2 even" style="margin-top:16px;gap:16px;align-items:stretch">
    <div class="panel">
@@ -674,8 +673,8 @@ function renderRNAseq(body){
     {
       const NM={TNFA_SIGNALING_VIA_NFKB:'TNFA signaling via NFKB',INFLAMMATORY_RESPONSE:'Inflammatory response',INTERFERON_GAMMA_RESPONSE:'Interferon-γ response',EPITHELIAL_MESENCHYMAL_TRANSITION:'Epithelial-mesenchymal transition',E2F_TARGETS:'E2F targets',APOPTOSIS:'Apoptosis',P53_PATHWAY:'p53 pathway',FATTY_ACID_METABOLISM:'Fatty-acid metabolism',MYC_TARGETS_V1:'MYC targets V1',OXIDATIVE_PHOSPHORYLATION:'Oxidative phosphorylation'};
       const key=p=>p.n.replace('HALLMARK_',''),ord=Object.keys(NM);
-      const rows=PW.slice().sort((a,b)=>ord.indexOf(key(a))-ord.indexOf(key(b))),r=mulberry32(5),n=NSAMP*2,cw=14.6,ch=22,x0=258,y0=34;
-      const X=i=>x0+i*cw+(i>=NSAMP?7:0),W=X(n)+62,H=y0+rows.length*ch+6;
+      const rows=PW.slice().sort((a,b)=>ord.indexOf(key(a))-ord.indexOf(key(b))),r=mulberry32(5),n=NSAMP*2,cw=9.3,ch=30,x0=212,y0=34;
+      const X=i=>x0+i*cw+(i>=NSAMP?5:0),W=X(n)+3,H=y0+rows.length*ch+18;
       const g=fig('gact',W,H,'Heatmap of pathway activity, '+rows.length+' Hallmark pathways in '+n+' samples');
       GRP.forEach((q,c)=>{g.appendChild(E('rect',{x:X(c*NSAMP),y:21,width:NSAMP*cw-1,height:6,rx:2,fill:q[1]}));T(g,X(c*NSAMP)+NSAMP*cw/2,14,q[0],'middle',q[1]);});
       rows.forEach((p,j)=>{
@@ -686,7 +685,6 @@ function renderRNAseq(body){
         v.forEach((x,i)=>{const z=(x-mu)/sd;g.appendChild(hov(E('rect',{x:X(i),y:y0+j*ch,width:cw-.8,height:ch-1.4,fill:zcol(z)}),
           '<b>'+nm+'</b><br>'+GRP[i<NSAMP?0:1][0]+' '+(i%NSAMP+1)+'<br>z-score '+z.toFixed(2)));});
       });
-      scale(g,X(n)+12,y0+14,96,'z-score','2','−2');
     }
 
     /* gene network */
