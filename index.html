@@ -72,7 +72,7 @@
 
   .rbody{padding:24px 26px}
   .grid2{display:grid;grid-template-columns:1.55fr 1fr;gap:24px;align-items:start}
-  @media(max-width:880px){.grid2{grid-template-columns:1fr}}
+  @media(max-width:880px){.grid2{grid-template-columns:minmax(0,1fr) !important}} /* some panels set their column ratio inline */
   @media(min-width:881px){.grid2.even{grid-template-columns:1fr 1fr}}
   .figscroll{overflow-x:auto}.figscroll>.fig{min-width:640px}
   .rkey{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-family:var(--mono);font-size:11px;color:var(--muted)}
@@ -239,6 +239,18 @@
 /* hover-zoom on methylation panels (per w3schools zoom_hover) */
 .zoomp{transition:transform .28s ease, box-shadow .28s ease}
 .zoomp:hover{transform:scale(1.08);box-shadow:0 24px 50px -22px rgba(20,50,80,.55);position:relative;z-index:6}
+/* phones: keep every panel inside the screen */
+@media(max-width:600px){
+  .rhead{flex-direction:column;gap:10px;padding:18px 16px}
+  .rhead .tag{margin-left:0;text-align:left}
+  .rbody{padding:18px 14px}
+  .panel{overflow-x:auto}
+  .stats[style]{grid-template-columns:repeat(2,minmax(0,1fr)) !important}
+  #gdot{min-width:0 !important;flex-basis:100% !important}
+  #gtb td{padding:7px 5px}
+  #gtb td.num{white-space:nowrap}
+  #gtb td:first-child{white-space:normal !important;overflow-wrap:anywhere}
+}
 </style>
 </head>
 <body>
