@@ -487,15 +487,11 @@ function renderRNAseq(body){
      </div>
      <div class="panel" style="display:flex;flex-direction:column">
         <p class="panel-title">GSEA · Hallmark (fgsea)</p>
-        <p class="panel-sub">Click a row → highlights its leading edge on the volcano and shows the enrichment plot below. Click again to clear.</p>
+        <p class="panel-sub">Click a row → highlights its leading edge on the volcano. Click again to clear.</p>
         <div style="overflow:auto;max-height:432px;border:1px solid var(--line);border-radius:8px">
           <table><thead><tr><th>pathway</th><th class="num">NES</th><th class="num">padj</th></tr></thead><tbody id="gtb"></tbody></table>
         </div>
      </div>
-   </div>
-   <div class="panel" style="margin-top:16px">
-     <p class="panel-title">GSEA enrichment plot</p>
-     <div id="enrich" style="min-height:70px;display:flex;align-items:center;justify-content:center;color:var(--muted2);font-size:13px;font-family:var(--sans)">Click a pathway row above to display its running-enrichment-score plot.</div>
    </div>
    <div class="panel" style="margin-top:16px">
       <p class="panel-title">GSEA dot plot</p>
@@ -522,17 +518,19 @@ function renderRNAseq(body){
      <p class="panel-sub">Hallmark score of every sample, row z-score. Shows whether a pathway changes in all samples or only in a few.</p>
      <div class="figscroll"><div class="fig" id="gact"></div></div>
    </div>
-   <div class="panel" style="margin-top:16px">
+   <div class="grid2 even" style="margin-top:16px;gap:16px;align-items:stretch">
+   <div class="panel">
      <p class="panel-title">Gene-level expression &middot; violin + box</p>
      <p class="panel-sub">Per-sample normalised counts for the selected gene, split by condition.</p>
      <div style="max-width:270px;margin-bottom:13px"><label style="font-size:12px;color:var(--muted);margin-bottom:5px;font-family:var(--mono);display:block">gene</label><select id="gvpick"></select></div>
      <div class="fig" id="gviol"></div>
    </div>
-   <div class="panel" style="margin-top:16px">
+   <div class="panel">
      <p class="panel-title">Custom heatmap</p>
      <p class="panel-sub">Supply a gene list and the heatmap is built from it. Colour is the row z-score across all samples.</p>
      <div style="margin-bottom:13px"><label style="font-size:12px;color:var(--muted);margin-bottom:5px;font-family:var(--mono);display:block">gene list (comma or space separated, up to 20)</label><input type="text" id="hmin" value="TP53, MYC, EGFR, BRCA1, KRAS, PTEN, VEGFA, CDKN2A, IL6, TNF, STAT3, BCL2" style="width:100%;background:#fff;border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-family:var(--mono);font-size:12px;color:var(--ink)"></div>
      <div class="fig" id="ghm"></div>
+   </div>
    </div>
    <div class="grid2 even" style="margin-top:16px;gap:16px;align-items:stretch">
      <div class="panel" id="p-net">
@@ -779,35 +777,13 @@ function renderRNAseq(body){
     tr.innerHTML=`<td style="white-space:nowrap;font-size:11px">${p.n.replace('HALLMARK_','')}</td><td class="num" style="color:${nesc}">${p.nes.toFixed(2)}</td><td class="num">${p.padj.toExponential(1)}</td>`;
     tr.onclick=()=>{
       if(activeRow===tr){activeRow=null;tr.style.background='';pathwaySet=new Set();
-        document.getElementById('enrich').innerHTML='Click a pathway row above to display its running-enrichment-score plot.';recolor();return;}
+        recolor();return;}
       if(activeRow)activeRow.style.background='';
       activeRow=tr;tr.style.background='rgba(232,34,129,.10)';
-      pathwaySet=new Set(p.le);recolor();drawEnrichment(p);
+      pathwaySet=new Set(p.le);recolor();
     };
     tb.appendChild(tr);});
 
-  function drawEnrichment(p){
-    const cont=document.getElementById('enrich');cont.innerHTML='';
-    const leSet=new Set(p.le),Nn=ranked.length,Nh=leSet.size,incH=1/Nh,incM=1/(Nn-Nh);
-    let run=0;const ys=[];const hits=[];
-    ranked.forEach((gi,pos)=>{if(leSet.has(gi)){run+=incH;hits.push(pos);}else run-=incM;ys.push(run);});
-    const ymn=Math.min(...ys,0),ymx=Math.max(...ys,0);
-    const W=900,H=210,m={l:46,r:16,t:16,b:40},tickY=H-m.b+6;
-    const PX=pos=>m.l+pos/(Nn-1)*(W-m.l-m.r),PY=v=>m.t+(ymx-v)/(ymx-ymn)*(H-m.t-m.b);
-    const s=E('svg',{viewBox:`0 0 ${W} ${H}`});cont.style.display='block';cont.style.color='';
-    const head=document.createElement('div');head.style.cssText='font-family:var(--mono);font-size:12px;color:var(--ink);margin-bottom:6px';
-    head.innerHTML=`<b style="color:var(--pink)">${p.n.replace('HALLMARK_','')}</b> · NES ${p.nes.toFixed(2)} · padj ${p.padj.toExponential(1)} · leading edge ${p.le.length} genes`;
-    cont.appendChild(head);cont.appendChild(s);
-    s.appendChild(E('line',{x1:m.l,y1:PY(0),x2:W-m.r,y2:PY(0),class:'gridline'}));
-    let d='';ys.forEach((v,pos)=>{d+=(pos===0?'M':'L')+' '+PX(pos).toFixed(1)+' '+PY(v).toFixed(1)+' ';});
-    s.appendChild(E('path',{d:d,fill:'none',stroke:'#2bb673','stroke-width':2}));
-    const peak=ys.indexOf(p.nes>0?ymx:ymn);
-    s.appendChild(E('line',{x1:PX(peak),y1:PY(ys[peak]),x2:PX(peak),y2:tickY,stroke:'#cdd9e3','stroke-width':1,'stroke-dasharray':'3 3'}));
-    hits.forEach(pos=>s.appendChild(E('line',{x1:PX(pos),y1:tickY,x2:PX(pos),y2:tickY+14,stroke:'#e82281','stroke-width':1.1,opacity:.75})));
-    s.appendChild(Object.assign(E('text',{x:m.l,y:PY(ys[peak])-6,class:'axlab',fill:'#2bb673'}),{textContent:'ES '+ys[peak].toFixed(2)}));
-    s.appendChild(Object.assign(E('text',{x:(m.l+W-m.r)/2,y:H-4,'text-anchor':'middle',class:'axtitle'}),{textContent:'gene rank (up-regulated  →  down-regulated)'}));
-    s.appendChild(Object.assign(E('text',{x:14,y:(m.t+H-m.b)/2,'text-anchor':'middle',class:'axtitle',transform:`rotate(-90 14 ${(m.t+H-m.b)/2})`}),{textContent:'enrichment score'}));
-  }
   recolor();
   // GSEA dot plot (folded in from the former standalone GSEA section)
   {
