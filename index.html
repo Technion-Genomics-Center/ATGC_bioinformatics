@@ -73,6 +73,10 @@
   .rbody{padding:24px 26px}
   .grid2{display:grid;grid-template-columns:1.55fr 1fr;gap:24px;align-items:start}
   @media(max-width:880px){.grid2{grid-template-columns:1fr}}
+  @media(min-width:881px){.grid2.even{grid-template-columns:1fr 1fr}}
+  .figscroll{overflow-x:auto}.figscroll>.fig{min-width:640px}
+  .rkey{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-family:var(--mono);font-size:11px;color:var(--muted)}
+  .rkey span{display:inline-flex;align-items:center;gap:6px}.rkey i{width:11px;height:11px;border-radius:3px}
 
   .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
   .panel-title{font-family:var(--display);font-size:12px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin:0 0 4px;font-weight:600}
@@ -122,10 +126,21 @@
   .ero ul{margin:0;padding-left:19px}
   .ero li{font-size:13.5px;color:var(--muted);line-height:1.62;margin:3px 0}
   .ero li b,.ero-main b{color:var(--ink);font-weight:600}
-  .exr{display:flex;flex-direction:column;gap:8px}
-  .exr a{display:inline-flex;align-items:center;gap:9px;align-self:flex-start;font-size:14px;font-weight:600;color:#1a7fc0;text-decoration:none;border:1px solid var(--line);background:#fff;border-radius:9px;padding:8px 13px;transition:.16s}
-  .exr a:hover{border-color:#9fd0ee;color:var(--ink);transform:translateY(-1px);box-shadow:0 6px 16px -10px rgba(40,157,224,.5)}
-  .exr a .exr-go{color:var(--muted);font-weight:400}
+  .exr{display:flex;flex-wrap:wrap;align-items:center;gap:16px;background:#e6f4fd;border:2px solid var(--blue);border-radius:12px;padding:18px 20px;margin-bottom:18px}
+  .exr.multi{align-items:flex-start}
+  .exr-ic{width:48px;height:48px;flex:none;border-radius:12px;background:#1a75b0;display:flex;align-items:center;justify-content:center}
+  .exr-ic svg{width:26px;height:26px}
+  .exr-tx{flex:1;min-width:200px}
+  .exr-h{font-size:17px;font-weight:700;line-height:1.35;color:#15394f;margin:0}
+  .exr-d{font-size:13.5px;line-height:1.5;color:#3d6078;margin:3px 0 0}
+  .exr-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:#fff;border:1px solid #b9dcf3;border-radius:10px;padding:10px 12px 10px 16px;margin-top:8px}
+  .exr-d+.exr-row{margin-top:12px}
+  .exr-row span{flex:1;min-width:160px;font-size:14.5px;font-weight:700;color:#15394f}
+  .atgc-bio a.exr-b{display:inline-flex;align-items:center;gap:8px;background:#1a75b0;color:#fff;font-size:14.5px;font-weight:700;border-radius:10px;padding:11px 18px;white-space:nowrap;transition:.16s}
+  .atgc-bio .exr-row a.exr-b{padding:8px 14px;font-size:13.5px}
+  .atgc-bio a.exr-b:hover{background:#12598a;transform:translateY(-1px)}
+  .atgc-bio a.exr-b:focus-visible{outline:3px solid #15394f;outline-offset:2px}
+  .exr-b svg{width:15px;height:15px;flex:none}
   .note{font-size:12px;color:var(--muted2);margin-top:14px;line-height:1.6}
   .ftr{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:flex-end;padding:18px 0 6px;color:var(--muted2);font-size:13px;border-top:1px solid var(--line);margin-top:8px}
   .atgc-bio .cta{display:inline-block;text-decoration:none;text-align:center;background:linear-gradient(135deg,var(--blue),#1c8bca);color:#fff;font-weight:600;padding:10px 18px;border-radius:10px;font-size:14px;cursor:pointer;border:0;font-family:var(--sans);box-shadow:0 8px 20px -10px rgba(40,157,224,.7)}
@@ -355,8 +370,12 @@ function select(s){
   const body=document.getElementById('r-body');body.innerHTML='';hideTip();
   s.render(body);
   const rp=REPORTS[s.id];
-  if(rp){const r=document.createElement('div');r.className='ero';
-    r.innerHTML='<p class="ero-h">Example Report</p><div class="exr">'+rp.map(x=>'<a href="'+REPORT_BASE+x.f+'" target="_blank" rel="noopener">'+x.t+' <span class="exr-go" aria-hidden="true">&#8599;</span></a>').join('')+'</div>';
+  if(rp){const r=document.createElement('div'),many=rp.length>1;r.className='exr'+(many?' multi':'');
+    const ext='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6M11 13l9-9M15 4h5v5"/></svg>';
+    const btn=(x,txt)=>'<a class="exr-b" href="'+REPORT_BASE+x.f+'" target="_blank" rel="noopener" aria-label="'+txt+': '+x.t+' (new tab)">'+txt+' '+ext+'</a>';
+    r.innerHTML='<div class="exr-ic"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 17v-3M12 17v-6M15 17v-4"/></svg></div><div class="exr-tx">'+
+      (many?'<p class="exr-h">Example reports</p><p class="exr-d">See the full interactive reports you will receive</p>'+rp.map(x=>'<div class="exr-row"><span>'+x.t+'</span>'+btn(x,'Open')+'</div>').join('')+'</div>'
+           :'<p class="exr-h">'+rp[0].t+'</p><p class="exr-d">See the full interactive report you will receive</p></div>'+btn(rp[0],'Open example report'));
     body.insertBefore(r,body.firstChild);}
   const o=OUTPUTS[s.id];
   if(o){const d=document.createElement('div');d.className='ero';
@@ -486,6 +505,11 @@ function renderRNAseq(body){
         </div>
       </div>
    </div>
+   <div class="panel" id="p-act" style="margin-top:16px">
+     <p class="panel-title">Pathway activity per sample</p>
+     <p class="panel-sub">Hallmark score of every sample, row z-score. Shows whether a pathway changes in all samples or only in a few.</p>
+     <div class="figscroll"><div class="fig" id="gact"></div></div>
+   </div>
    <div class="panel" style="margin-top:16px">
      <p class="panel-title">Gene-level expression &middot; violin + box</p>
      <p class="panel-sub">Per-sample normalised counts for the selected gene, split by condition.</p>
@@ -497,6 +521,19 @@ function renderRNAseq(body){
      <p class="panel-sub">Supply a gene list and the heatmap is built from it. Colour is the row z-score across all samples.</p>
      <div style="margin-bottom:13px"><label style="font-size:12px;color:var(--muted);margin-bottom:5px;font-family:var(--mono);display:block">gene list (comma or space separated, up to 20)</label><input type="text" id="hmin" value="TP53, MYC, EGFR, BRCA1, KRAS, PTEN, VEGFA, CDKN2A, IL6, TNF, STAT3, BCL2" style="width:100%;background:#fff;border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-family:var(--mono);font-size:12px;color:var(--ink)"></div>
      <div class="fig" id="ghm"></div>
+   </div>
+   <div class="grid2 even" style="margin-top:16px;gap:16px;align-items:stretch">
+     <div class="panel" id="p-net">
+       <p class="panel-title">Gene network</p>
+       <p class="panel-sub">Links between significant genes. Colour = log2 fold change, size = number of links, dark outline = the 5 most connected genes. Links are illustrative; the delivered report takes them from STRING.</p>
+       <div class="fig" id="gnet"></div>
+     </div>
+     <div class="panel" id="p-ups">
+       <p class="panel-title">Genes shared between comparisons</p>
+       <p class="panel-sub">For projects with several comparisons. Each column is one group of genes; the dots show the comparisons in which they are significant.</p>
+       <div class="fig" id="gups"></div>
+       <div class="rkey"><span><i style="background:var(--up)"></i>up in all</span><span><i style="background:var(--down)"></i>down in all</span><span><i style="background:var(--purple)"></i>opposite directions</span></div>
+     </div>
    </div>
    <p class="note">In the delivered report this is one linked widget — the volcano exports to SVG/PNG, opens fullscreen, and the GSEA tables span multiple MSigDB collections.</p>`;
 
@@ -612,6 +649,75 @@ function renderRNAseq(body){
     if(hm) hm.addEventListener('input',drawHeat);
     drawViolins(); drawHeat();
   })();
+
+  /* ---- pathway activity per sample, gene network, genes shared between comparisons.
+         The first two reuse this page's own pathways (PW) and DE result (byGene). ---- */
+  {
+    const T=(p,x,y,txt,anchor,fill,extra)=>{const t=E('text',Object.assign({x:x,y:y,'text-anchor':anchor||'start','font-size':10.5,'font-family':'IBM Plex Mono, monospace',fill:fill||CSSv('--muted')},extra||{}));t.textContent=txt;p.appendChild(t);return t;};
+    const hov=(e,html)=>{e.addEventListener('mousemove',ev=>showTip(html,ev.clientX,ev.clientY));e.addEventListener('mouseleave',hideTip);return e;};
+    const fig=(id,w,h,label)=>{const g=E('svg',{viewBox:'0 0 '+w+' '+h,role:'img','aria-label':label});document.getElementById(id).appendChild(g);return g;};
+    const scale=(p,x,y,h,title,top,bot)=>{T(p,x,y-10,title);for(let i=0;i<40;i++)p.appendChild(E('rect',{x:x,y:y+h*i/40,width:11,height:h/40+.5,fill:zcol(2-4*i/39)}));
+      T(p,x+17,y+8,top);T(p,x+17,y+h/2+4,'0');T(p,x+17,y+h,bot);};
+    const GRP=[['control',CSSv('--blue')],['treated',CSSv('--red')]];
+
+    /* pathway activity */
+    {
+      const NM={TNFA_SIGNALING_VIA_NFKB:'TNFA signaling via NFKB',INFLAMMATORY_RESPONSE:'Inflammatory response',INTERFERON_GAMMA_RESPONSE:'Interferon-γ response',EPITHELIAL_MESENCHYMAL_TRANSITION:'Epithelial-mesenchymal transition',E2F_TARGETS:'E2F targets',APOPTOSIS:'Apoptosis',P53_PATHWAY:'p53 pathway',FATTY_ACID_METABOLISM:'Fatty-acid metabolism',MYC_TARGETS_V1:'MYC targets V1',OXIDATIVE_PHOSPHORYLATION:'Oxidative phosphorylation'};
+      const key=p=>p.n.replace('HALLMARK_',''),ord=Object.keys(NM);
+      const rows=PW.slice().sort((a,b)=>ord.indexOf(key(a))-ord.indexOf(key(b))),r=mulberry32(5),n=NSAMP*2,cw=14.6,ch=22,x0=258,y0=34;
+      const X=i=>x0+i*cw+(i>=NSAMP?7:0),W=X(n)+62,H=y0+rows.length*ch+6;
+      const g=fig('gact',W,H,'Heatmap of pathway activity, '+rows.length+' Hallmark pathways in '+n+' samples');
+      GRP.forEach((q,c)=>{g.appendChild(E('rect',{x:X(c*NSAMP),y:21,width:NSAMP*cw-1,height:6,rx:2,fill:q[1]}));T(g,X(c*NSAMP)+NSAMP*cw/2,14,q[0],'middle',q[1]);});
+      rows.forEach((p,j)=>{
+        const v=[];for(let i=0;i<n;i++)v.push((i<NSAMP?-1:1)*p.nes*.42+gauss(r)*.55);
+        const mu=v.reduce((a,b)=>a+b,0)/n,sd=Math.sqrt(v.reduce((a,b)=>a+(b-mu)*(b-mu),0)/n)||1;
+        const nm=NM[key(p)];
+        T(g,x0-9,y0+j*ch+ch/2+3,nm,'end',CSSv('--ink'),{'font-size':10});
+        v.forEach((x,i)=>{const z=(x-mu)/sd;g.appendChild(hov(E('rect',{x:X(i),y:y0+j*ch,width:cw-.8,height:ch-1.4,fill:zcol(z)}),
+          '<b>'+nm+'</b><br>'+GRP[i<NSAMP?0:1][0]+' '+(i%NSAMP+1)+'<br>z-score '+z.toFixed(2)));});
+      });
+      scale(g,X(n)+12,y0+14,96,'z-score','2','−2');
+    }
+
+    /* gene network */
+    {
+      const pairs="TP53-CDKN2A TP53-ATM TP53-CHEK2 TP53-BRCA1 TP53-BCL2 TP53-MYC TP53-PTEN TP53-AKT1 TP53-CCND1 TP53-RB1 TP53-HIF1A TP53-JUN TP53-ESR1 ATM-CHEK2 ATM-BRCA1 ATM-PARP1 BRCA1-PARP1 BRCA1-CHEK2 BRCA1-ESR1 PARP1-CHEK2 MYC-CCND1 MYC-SOX2 MYC-JUN MYC-KRAS MYC-NOTCH1 MYC-SMAD4 CCND1-RB1 CCND1-ESR1 CCND1-CDKN2A CCND1-AR RB1-CDKN2A EGFR-ERBB2 EGFR-KRAS EGFR-NRAS EGFR-PIK3CA EGFR-STAT3 EGFR-CDH1 EGFR-AKT1 EGFR-ESR1 KRAS-NRAS KRAS-PIK3CA KRAS-CDKN2A NRAS-PIK3CA PIK3CA-AKT1 PIK3CA-PTEN PIK3CA-MTOR PIK3CA-ERBB2 PIK3CA-FGFR2 PTEN-AKT1 PTEN-MTOR AKT1-MTOR AKT1-BCL2 AKT1-GATA3 AKT1-NOTCH1 MTOR-HIF1A STAT3-IL6 STAT3-VEGFA STAT3-BCL2 STAT3-JUN STAT3-HIF1A STAT3-FOXP3 STAT3-NANOG IL6-TNF IL6-CXCL8 IL6-NFKB1 IL6-IFNG IL6-IL2 IL6-VEGFA TNF-NFKB1 TNF-CXCL8 TNF-IFNG TNF-MMP9 TNF-IL2 NFKB1-CXCL8 NFKB1-JUN NFKB1-BCL2 JUN-FOS JUN-MMP9 FOS-MMP9 FOS-VEGFA HIF1A-VEGFA HIF1A-TWIST1 VEGFA-MMP9 VEGFA-CXCL8 CXCL8-MMP9 IFNG-IL2 IFNG-CD8A IFNG-FOXP3 IL2-FOXP3 IL2-CD8A CD8A-FOXP3 FOXP3-GATA3 GATA3-ESR1 GATA3-IFNG GATA3-NOTCH1 ESR1-AR ESR1-ERBB2 ESR1-FGFR2 SOX2-NANOG NANOG-SMAD4 NOTCH1-SOX2 NOTCH1-SNAI1 CDH1-SNAI1 CDH1-ZEB1 CDH1-TWIST1 CDH1-VIM VIM-SNAI1 VIM-ZEB1 VIM-TWIST1 SNAI1-TWIST1 ZEB1-SNAI1 ZEB1-SMAD4 COL1A1-MMP9 COL1A1-VIM COL1A1-SMAD4 WNT5A-SNAI1 WNT5A-VIM MKI67-ESR1 MKI67-ERBB2 MKI67-CCND1 ACTB-GAPDH ACTB-VIM"
+        .split(' ').map(e=>e.split('-')).filter(e=>e.every(k=>byGene.get(k).nlp>=1.301)); // adjusted p <= 0.05
+      const node={};pairs.forEach(e=>e.forEach(k=>{(node[k]=node[k]||{g:k,d:0,f:byGene.get(k).lfc,p:byGene.get(k).nlp}).d++;}));
+      const A=Object.values(node),r=mulberry32(3);
+      A.forEach((a,i)=>{const t=i/A.length*2*Math.PI;a.x=170*Math.cos(t)+r()*20;a.y=130*Math.sin(t)+r()*20;});
+      for(let k=0;k<700;k++){const c=1-k/700;
+        A.forEach(a=>{a.u=-a.x*.012;a.v=-a.y*.022;A.forEach(b=>{if(a===b)return;const x=a.x-b.x,y=a.y-b.y,d=Math.hypot(x,y)+.1,f=1500/(d*d)+(d<52?(52-d)*.2:0);a.u+=x/d*f;a.v+=y/d*f;});});
+        pairs.forEach(e=>{const a=node[e[0]],b=node[e[1]],x=b.x-a.x,y=b.y-a.y,d=Math.hypot(x,y)+.1,f=(d-85)*.02;a.u+=x/d*f;a.v+=y/d*f;b.u-=x/d*f;b.v-=y/d*f;});
+        A.forEach(a=>{a.x+=a.u*c*2;a.y+=a.v*c*2;});}
+      const W=580,H=390,ex=k=>[Math.min(...A.map(a=>a[k])),Math.max(...A.map(a=>a[k]))],bx=ex('x'),by=ex('y');
+      A.forEach(a=>{a.x=30+(a.x-bx[0])/(bx[1]-bx[0])*450;a.y=40+(a.y-by[0])/(by[1]-by[0])*(H-64);});
+      const hub=new Set(A.slice().sort((a,b)=>b.d-a.d||Math.abs(b.f)-Math.abs(a.f)).slice(0,5));
+      const g=fig('gnet',W,H,'Network of '+A.length+' significant genes with '+pairs.length+' links');
+      pairs.forEach(e=>g.appendChild(E('line',{x1:node[e[0]].x,y1:node[e[0]].y,x2:node[e[1]].x,y2:node[e[1]].y,stroke:'#c3d0db','stroke-width':1.2})));
+      A.forEach(a=>g.appendChild(hov(E('circle',{cx:a.x,cy:a.y,r:7+a.d*.9,fill:zcol(a.f/1.5),stroke:hub.has(a)?CSSv('--ink'):CSSv('--muted2'),'stroke-width':hub.has(a)?2.2:1}),
+        '<b>'+a.g+'</b><br>log2FC '+a.f.toFixed(2)+'<br>p.adj '+Math.pow(10,-a.p).toExponential(1)+'<br>'+a.d+(a.d===1?' link':' links'))));
+      A.forEach(a=>T(g,a.x,a.y-10-a.d*.9,a.g,'middle',CSSv('--ink'),{'font-weight':hub.has(a)?700:400,stroke:CSSv('--panel'),'stroke-width':3,'paint-order':'stroke','pointer-events':'none'}));
+      scale(g,W-46,34,96,'log2FC','3','−3');
+    }
+
+    /* genes shared between comparisons (UpSet): a separate, made-up three-drug design */
+    {
+      const S=['Drug A vs control','Drug B vs control','Drug C vs control'];
+      const K=[[[0,1,2],74,58,9],[[0,1],131,97,14],[[0,2],38,45,22],[[1,2],41,29,31],[[0],212,188,0],[[1],164,141,0],[[2],96,118,0]];
+      const W=580,H=390,x0=196,st=53,bw=22,b0=242,Y=v=>b0-v/400*212,cy=j=>280+j*38,sum=k=>k[1]+k[2]+k[3];
+      const g=fig('gups',W,H,'UpSet plot. '+K.map(k=>k[0].map(j=>S[j].slice(0,6)).join(' and ')+': '+sum(k)+' genes').join('; '));
+      for(let v=0;v<=400;v+=100){g.appendChild(E('line',{x1:x0-8,x2:W-4,y1:Y(v),y2:Y(v),stroke:v?CSSv('--line'):CSSv('--muted2'),'stroke-width':1}));T(g,x0-15,Y(v)+4,v,'end');}
+      T(g,x0-52,136,'genes','middle',null,{transform:'rotate(-90 '+(x0-52)+' 136)'});
+      S.forEach((t,j)=>{T(g,x0-15,cy(j)+1,t,'end',CSSv('--ink'));T(g,x0-15,cy(j)+14,K.filter(k=>k[0].includes(j)).reduce((a,k)=>a+sum(k),0)+' genes','end',null,{'font-size':9.5});});
+      K.forEach((k,i)=>{const x=x0+20+i*st;let y=0;
+        [[k[1],'--up'],[k[2],'--down'],[k[3],'--purple']].forEach(q=>{if(!q[0])return;g.appendChild(E('rect',{x:x-bw/2,y:Y(y+q[0]),width:bw,height:Math.max(1,Y(y)-Y(y+q[0])-1.6),fill:CSSv(q[1])}));y+=q[0];});
+        T(g,x,Y(sum(k))-6,sum(k),'middle',CSSv('--ink'));
+        if(k[0].length>1)g.appendChild(E('line',{x1:x,x2:x,y1:cy(k[0][0]),y2:cy(k[0][k[0].length-1]),stroke:CSSv('--ink'),'stroke-width':2.4}));
+        S.forEach((_,j)=>g.appendChild(E('circle',{cx:x,cy:cy(j),r:6.2,fill:k[0].includes(j)?CSSv('--ink'):'#dbe4ec'})));
+        g.appendChild(hov(E('rect',{x:x-st/2,y:14,width:st,height:H-20,fill:'transparent'}),'<b>'+k[0].map(j=>S[j].slice(0,6)).join(' + ')+'</b><br>up '+k[1]+'<br>down '+k[2]+(k[3]?'<br>opposite '+k[3]:'')));});
+    }
+  }
 
   const W=560,H=400,m={l:50,r:14,t:14,b:46};
   const svg=E('svg',{viewBox:`0 0 ${W} ${H}`});document.getElementById('volc').appendChild(svg);
