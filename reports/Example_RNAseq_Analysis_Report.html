@@ -7353,11 +7353,14 @@ const sig=(c,i)=>c.q[i]!=null&&c.q[i]<S.q&&c.l[i]!=null&&Math.abs(c.l[i])>=S.l, 
 let W=0;
 function groups(){ const on=[...S.on].sort((a,b)=>a-b), M=new Map(); for(let i=0;i<D.ids.length;i++){ const k=on.filter(j=>sig(D.con[j],i)); if(!k.length) continue; const key=k.join(); let g=M.get(key); if(!g) M.set(key,g={key,k,up:[],dn:[],mix:[]}); const u=k.filter(j=>D.con[j].l[i]>0).length; (u===k.length?g.up:u===0?g.dn:g.mix).push(i); }
   const a=[...M.values()]; a.forEach(g=>g.n=g.up.length+g.dn.length+g.mix.length); return a; }
-const list=k=>k.length===1?'only in '+short(D.con[k[0]]):'in '+k.map(j=>short(D.con[j])).join(' and ');
+/* What the chart shows: all genes significant in every dotted comparison, whatever the other comparisons say - the same count as the full overlap in the Venn diagram. */
+function shared(ex){ const on=[...S.on].sort((a,b)=>a-b), M=new Map(); ex.forEach(g=>{ const n=g.k.length; for(let m=1;m<1<<n;m++){ const k=g.k.filter((_,b)=>m&1<<b); if(k.length>VMAX) continue; const key=k.join(); let h=M.get(key); if(!h) M.set(key,h={key,k,up:[],dn:[],mix:[]}); [...g.up,...g.dn,...g.mix].forEach(i=>{ const u=k.filter(j=>D.con[j].l[i]>0).length; (u===k.length?h.up:u===0?h.dn:h.mix).push(i); }); } });
+  const a=[...M.values()]; a.forEach(g=>g.n=g.up.length+g.dn.length+g.mix.length); return a; }
+const list=k=>k.length===1?'in '+short(D.con[k[0]]):'in '+k.map(j=>short(D.con[j])).join(' and ');
 function draw(){ const all=groups(), on=[...S.on].sort((a,b)=>a-b), tot=all.reduce((a,g)=>a+g.n,0), sh=all.filter(g=>g.k.length>1), nsh=sh.reduce((a,g)=>a+g.n,0), mix=sh.reduce((a,g)=>a+g.mix.length,0);
   $('lead').textContent=!tot?'No gene is significant in the ticked comparisons at this cut-off.':N(nsh)+' of '+N(tot)+' significant genes ('+(100*nsh/tot).toFixed(nsh/tot<.1?1:0)+'%) change in more than one of the '+on.length+' comparisons'+(nsh?': '+(mix?N(nsh-mix)+' always in the same direction, '+N(mix)+' in opposite directions.':'all of them in the same direction.'):'.');
-  const big=(a,b)=>b.n-a.n||b.k.length-a.k.length; let g=[...($('two').checked?sh:all)].sort(big); const more=g.length-15; g=g.slice(0,15); if($('ord').value==='k') g.sort((a,b)=>b.k.length-a.k.length||big(a,b)); S.g=g; S.all=all;
-  if(!g.some(x=>x.key===S.pick)) S.pick=((sh.length?[...sh].sort((a,b)=>b.n-a.n).find(x=>g.includes(x)):null)||g[0]||{}).key??null;
+  const inc=shared(all), big=(a,b)=>b.n-a.n||b.k.length-a.k.length; let g=[...($('two').checked?inc.filter(g=>g.k.length>1):inc)].sort(big); const more=g.length-15; g=g.slice(0,15); if($('ord').value==='k') g.sort((a,b)=>b.k.length-a.k.length||big(a,b)); S.g=g; S.all=inc;
+  if(!g.some(x=>x.key===S.pick)) S.pick=([...g].filter(x=>x.k.length>2).sort(big)[0]||[...g].filter(x=>x.k.length>1).sort(big)[0]||g[0]||{}).key??null;
   const d=$('up'); [$('svg'),$('png'),$('vBtn')].forEach(b=>b.disabled=!g.length); if(!g.length){ Plotly.purge(d); d.style.height=''; d.replaceChildren(el('p',{class:'mut'},tot?'No gene is shared between these comparisons.':'')); $('upN').textContent=''; closeVenn(); return; }
   if(!d.classList.contains('js-plotly-plot')) d.replaceChildren();
   const m=on.length, h=250+m*30+46, f=(m*30)/(h-46-16), x=g.map((_,i)=>i), bar=(k,n,col)=>({type:'bar',name:n,x,y:g.map(a=>a[k].length),marker:{color:col},hovertext:g.map(a=>'<b>'+cut(list(a.k),90)+'</b><br>'+N(a[k].length)+' '+n.toLowerCase()),hoverinfo:'text',width:.62,showlegend:g.some(a=>a[k].length)});
@@ -7369,7 +7372,7 @@ function draw(){ const all=groups(), on=[...S.on].sort((a,b)=>a-b), tot=all.redu
      yaxis:{domain:[f+.03,1],title:{text:'Genes'},gridcolor:'#eef1f3',automargin:true,range:[0,Math.max(...g.map(a=>a.n))*1.12],fixedrange:true},yaxis2:{domain:[0,f],tickmode:'array',tickvals:on.map((_,r)=>r),ticktext:on.map((c,r)=>short(D.con[c])+' ('+N(tots[r])+')'),range:[m-.5,-.5],showgrid:false,zeroline:false,automargin:true,fixedrange:true},
      annotations:g.map((a,i)=>({x:i,y:a.n,text:N(a.n),yanchor:'bottom',showarrow:false,font:{size:12}})),shapes:p>=0?[{type:'rect',x0:p-.48,x1:p+.48,yref:'paper',y0:0,y1:1,layer:'below',fillcolor:'#e6f0f1',line:{width:0}}]:[]},{responsive:true,displayModeBar:false});
   d.onclick=e=>{ const l=d._fullLayout, i=Math.round(l.xaxis.p2d(e.clientX-d.getBoundingClientRect().left-l._size.l)); if(S.g[i]){ S.pick=S.g[i].key; if(S.venn) openVenn(S.g[i].k); draw(); } };
-  $('upN').textContent='Each column is one group of genes. The dark dots below it show the comparisons where these genes are significant; every gene is counted once. In brackets: all significant genes of that comparison. Click a column to list its genes.'+(more>0?' The '+more+' smallest groups are not drawn; the export has them.':'');
+  $('upN').textContent='Each column is one group of genes. The dark dots below it show the comparisons where these genes are significant. The number is the same as in the middle of the Venn diagram of these comparisons, so a gene can be in more than one column. In brackets: all significant genes of that comparison. Click a column to list its genes.'+(more>0?' The '+more+' smallest groups are not drawn; the export has them.':'');
   // the same group first in one comparison and second in another: genes special to that group look 'opposite'
   const flip=new Set(); on.forEach(i=>on.forEach(j=>{ const p=D.con[i].sides, q=D.con[j].sides; if(p&&q&&p.test===q.ref) flip.add(nice(p.test)); })); if(mix&&flip.size) $('upN').textContent+=' "Opposite directions" is not a contradiction when a group is first in one comparison and second in another ('+[...flip].join(', ')+'): a gene that is high only in that group is up in the first and down in the second.';
   S.venn?drawVenn():table(); }
@@ -7383,7 +7386,7 @@ function csv(gs,name){ const on=[...S.on].sort((x,y)=>x-y), out=[['significant_i
 const save=(id,f,name,w,h,keep)=>{ const d=$(id); return Plotly.downloadImage({data:d.data,layout:{...d.layout,width:w,height:h,shapes:keep?d.layout.shapes:[]}},{format:f,filename:name,width:w,height:h,scale:f==='png'?3:1}); };
 
 /* ---- Venn diagram of 2 to 4 comparisons ----
-   Starts from the chosen column. Unlike a column, it ignores the comparisons that are not in it. */
+   Starts from the chosen column; its full overlap is the number on that column. */
 const VC=['#1f8a70','#b98900','#6a4fb3','#c2487f'], VMAX=4;
 const GEO={2:[[-.62,0,1,1,0],[.62,0,1,1,0]],3:[[0,.62,1,1,0],[-.54,-.31,1,1,0],[.54,-.31,1,1,0]],4:[[-.7,-.5,.75,1.5,45],[-.053,-.167,.75,1.5,45],[.053,-.167,.75,1.5,-45],[.7,-.5,.75,1.5,-45]]};
 const LAB={2:[[-.75,1.24],[.75,1.24]],3:[[0,1.86],[-1.05,-1.52],[1.05,-1.52]],4:[[-1.72,.86],[-.85,1.22],[.85,1.22],[1.72,.86]]};
@@ -7409,7 +7412,7 @@ function drawVenn(){ const v=S.venn, d=$('vPlot'), n=v.k.length; $('venn').hidde
      annotations:ms.map(m=>({x:P[m][0],y:P[m][1],text:m===v.m?'<b>'+N(R[m].n)+'</b>':N(R[m].n),showarrow:false,font:{size:n===4?14:17},...(m===v.m?{bgcolor:'#fff',bordercolor:HI,borderwidth:1.5,borderpad:4}:{})})).concat(v.k.map((c,i)=>({x:LAB[n][i][0],y:LAB[n][i][1],text:'<b>'+cut(short(D.con[c]),34)+'</b><br>'+N(tot[i])+' genes',showarrow:false,font:{size:13}})))},{responsive:true,displayModeBar:false});
   d.onclick=e=>{ const l=d._fullLayout, b=d.getBoundingClientRect(), m=mask(G,l.xaxis.p2d(e.clientX-b.left-l._size.l),l.yaxis.p2d(e.clientY-b.top-l._size.t)); if(m){ v.m=m; drawVenn(); } };
   const out=[...S.on].filter(c=>!v.k.includes(c)).length;
-  $('vN').textContent='Click an area to list its genes below. The areas are not drawn to scale.'+(out?' Only the comparisons in the diagram count here, so an overlap can hold more genes than the column above, which leaves out genes that are also significant in another ticked comparison.':'')+(v.dir?'':' A gene in an overlap is significant in each of these comparisons, but its direction can differ; choose "up only" or "down only" to require the same direction.');
+  $('vN').textContent='Click an area to list its genes below. The areas are not drawn to scale.'+(n>1?' The number shared by all the comparisons in the diagram is also the height of their column in the chart above'+(out?'; the other comparisons are not taken into account.':'.'):'')+(v.dir?'':' A gene in an overlap is significant in each of these comparisons, but its direction can differ; choose "up only" or "down only" to require the same direction.');
   table(); }
 function start(){ $('q').value=S.q; $('l').value=S.l; const ch=()=>{ S.q=Math.min(1,Math.max(0,+$('q').value||0)); S.l=Math.max(0,+$('l').value||0); draw(); }; $('q').onchange=$('l').onchange=ch;
   if(D.con.length>2) $('cons').append(el('span',{class:'sml mut'},'Compare'),...D.con.map((c,i)=>{ const b=el('input',{type:'checkbox',onchange:e=>{ e.target.checked?S.on.add(i):S.on.delete(i); if(S.on.size<2){ S.on.add(i); e.target.checked=true; } draw(); }}); b.checked=S.on.has(i); return el('label',{},b,short(c)); })); else $('cons').hidden=true;
