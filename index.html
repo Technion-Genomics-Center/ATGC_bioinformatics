@@ -539,7 +539,7 @@ function renderRNAseq(body){
      </div>
      <div class="panel" id="p-ups">
        <p class="panel-title">Genes shared between comparisons</p>
-       <p class="panel-sub">For projects with several comparisons. Each column is one group of genes; the dots show the comparisons in which they are significant.</p>
+       <p class="panel-sub">For projects with several comparisons. Each column counts the genes that are significant in all the comparisons marked with dots, so a gene can be in more than one column.</p>
        <div class="fig" id="gups"></div>
        <div class="rkey"><span><i style="background:var(--up)"></i>up in all</span><span><i style="background:var(--down)"></i>down in all</span><span><i style="background:var(--purple)"></i>opposite directions</span></div>
      </div>
@@ -712,12 +712,17 @@ function renderRNAseq(body){
     /* genes shared between comparisons (UpSet): a separate, made-up three-drug design */
     {
       const S=['Drug A vs control','Drug B vs control','Drug C vs control'];
-      const K=[[[0,1,2],74,58,9],[[0,1],131,97,14],[[0,2],38,45,22],[[1,2],41,29,31],[[0],212,188,0],[[1],164,141,0],[[2],96,118,0]];
-      const W=580,H=390,x0=196,st=53,bw=22,b0=242,Y=v=>b0-v/400*212,cy=j=>280+j*38,sum=k=>k[1]+k[2]+k[3];
+      // every gene once: its direction in drugs A, B, C (+ up, - down, 0 not significant) and how many genes behave this way
+      const D={'+++':74,'---':58,'++-':3,'+-+':1,'-++':1,'--+':2,'+--':1,'-+-':1,'++0':131,'--0':97,'+-0':8,'-+0':6,'+0+':38,'-0-':45,'+0-':13,'-0+':9,
+        '0++':41,'0--':29,'0+-':17,'0-+':14,'+00':212,'-00':188,'0+0':164,'0-0':141,'00+':96,'00-':118};
+      // a column holds all genes significant in its comparisons, whatever the other comparisons say (as in the report and its Venn diagram)
+      const K=[[0,1,2],[0,1],[0,2],[1,2],[0],[1],[2]].map(c=>{const o=[c,0,0,0];
+        for(const p in D){const d=c.map(j=>p[j]);if(!d.includes('0'))o[d.every(x=>x==='+')?1:d.every(x=>x==='-')?2:3]+=D[p];}return o;});
+      const W=580,H=390,x0=196,st=53,bw=22,b0=242,Y=v=>b0-v/900*212,cy=j=>280+j*38,sum=k=>k[1]+k[2]+k[3];
       const g=fig('gups',W,H,'UpSet plot. '+K.map(k=>k[0].map(j=>S[j].slice(0,6)).join(' and ')+': '+sum(k)+' genes').join('; '));
-      for(let v=0;v<=400;v+=100){g.appendChild(E('line',{x1:x0-8,x2:W-4,y1:Y(v),y2:Y(v),stroke:v?CSSv('--line'):CSSv('--muted2'),'stroke-width':1}));T(g,x0-15,Y(v)+4,v,'end');}
+      for(let v=0;v<=900;v+=300){g.appendChild(E('line',{x1:x0-8,x2:W-4,y1:Y(v),y2:Y(v),stroke:v?CSSv('--line'):CSSv('--muted2'),'stroke-width':1}));T(g,x0-15,Y(v)+4,v,'end');}
       T(g,x0-52,136,'genes','middle',null,{transform:'rotate(-90 '+(x0-52)+' 136)'});
-      S.forEach((t,j)=>{T(g,x0-15,cy(j)+1,t,'end',CSSv('--ink'));T(g,x0-15,cy(j)+14,K.filter(k=>k[0].includes(j)).reduce((a,k)=>a+sum(k),0)+' genes','end',null,{'font-size':9.5});});
+      S.forEach((t,j)=>{T(g,x0-15,cy(j)+1,t,'end',CSSv('--ink'));T(g,x0-15,cy(j)+14,sum(K[4+j])+' genes','end',null,{'font-size':9.5});});
       K.forEach((k,i)=>{const x=x0+20+i*st;let y=0;
         [[k[1],'--up'],[k[2],'--down'],[k[3],'--purple']].forEach(q=>{if(!q[0])return;g.appendChild(E('rect',{x:x-bw/2,y:Y(y+q[0]),width:bw,height:Math.max(1,Y(y)-Y(y+q[0])-1.6),fill:CSSv(q[1])}));y+=q[0];});
         T(g,x,Y(sum(k))-6,sum(k),'middle',CSSv('--ink'));
