@@ -6312,6 +6312,378 @@ border-radius: 0px;
 
 
 
+<script>
+/* Larger lettering in the live (Plotly) charts, to go with option_C.css.
+   The factor is the CSS variable --r-chart (1 = as the report drew it). Load it before the first chart. */
+(function () {
+  var P, seen = new Map(), made = new WeakSet();
+  function k(el) { return parseFloat(getComputedStyle(el || document.documentElement).getPropertyValue('--r-chart')) || 1; }
+  function plain(o) { return o && Object.prototype.toString.call(o) === '[object Object]'; }
+  function r(v, f) { return Math.round(v * f * 10) / 10; }
+  // copy with every font size x f; data arrays are passed on as they are
+  function fonts(o, f, skip) {
+    if (Array.isArray(o)) return o.some(plain) ? o.map(function (e) { return fonts(e, f, skip); }) : o;
+    if (!plain(o)) return o;
+    var c = {};
+    Object.keys(o).forEach(function (n) {
+      if (/font$/.test(n) && plain(o[n]) && n !== skip) {
+        c[n] = Object.assign({}, o[n]);
+        if (typeof o[n].size === 'number') c[n].size = r(o[n].size, f);
+      } else c[n] = n === 'customdata' ? o[n] : fonts(o[n], f, skip);
+    });
+    return c;
+  }
+  function layout(l, f, el) {
+    var own = el.id === 'r-volcano' || el.dataset.ownFont, c = own ? Object.assign({}, l) : fonts(l || {}, f);
+    if (own) return c;
+    c.font = Object.assign({}, c.font); if (!(l && l.font && l.font.size)) c.font.size = r(12, f);
+    if (c.height) c.height = Math.round(c.height * f);
+    if (c.margin) { c.margin = Object.assign({}, c.margin); 'lrtb'.split('').forEach(function (s) { if (c.margin[s]) c.margin[s] = Math.round(c.margin[s] * f); }); }
+    if (c.annotations) c.annotations.forEach(function (a) { ['xshift', 'yshift'].forEach(function (s) { if (a[s]) a[s] = r(a[s], f); }); });
+    if (c.shapes) c.shapes.forEach(function (s) {   // size keys: move with the text, keep their true size
+      if (s.xsizemode === 'pixel') { var d = (s.x0 + s.x1) / 2 * (f - 1); s.x0 += d; s.x1 += d; }
+      if (s.ysizemode === 'pixel') { var e = (s.y0 + s.y1) / 2 * (f - 1); s.y0 += e; s.y1 += e; }
+    });
+    return c;
+  }
+  function data(t, f, el) {
+    if (el.id === 'r-volcano') return t;
+    return (t || []).map(function (x) {
+      var c = fonts(x, f, /^ipca/.test(el.id) ? 'textfont' : '');
+      if (c.marker && c.marker.colorbar && c.marker.colorbar.lenmode === 'pixels' && c.marker.colorbar.len) c.marker.colorbar.len *= f;
+      if (c.colorbar && c.colorbar.lenmode === 'pixels' && c.colorbar.len) c.colorbar.len *= f;
+      return c;
+    });
+  }
+  function draw(fn, el, t, l, cfg) {
+    var f = k(el), s = seen.get(el);
+    if (l && l.height && el.id !== 'r-volcano') el.style.height = Math.round(l.height * f) + 'px';
+    if (s.boxH) el.style.setProperty('height', Math.round(s.boxH * f) + 'px', 'important');
+    if (s.minW) el.style.minWidth = Math.round(s.minW * f) + 'px';
+    if (f === 1) return fn(el, t, l, cfg);
+    var L = layout(l, f, el), D = data(t, f, el); made.add(L);
+    return fn(el, D, L, cfg);
+  }
+  function wrap(p) {
+    P = p;
+    ['newPlot', 'react'].forEach(function (n) {
+      var fn = p[n];
+      p[n] = function (el, t, l, cfg) {
+        if (typeof el === 'string') el = document.getElementById(el);
+        if (plain(t)) { cfg = t.config; l = t.layout; t = t.data; }   // charts made by the R plotly package
+        if (!el || !el.style || !el.isConnected || (l && made.has(l)) ) return fn.call(p, el, t, l, cfg);
+        seen.set(el, { t: t, l: Object.assign({}, l), cfg: cfg, minW: parseFloat(el.style.minWidth) || 0, boxH: el.classList.contains('html-widget') && !(l && l.height) ? el.offsetHeight / (seen.has(el) ? k(el) : 1) : 0 });
+        return draw(fn, el, t, l, cfg);
+      };
+      if (n === 'react') p.__react = fn;
+    });
+    return p;
+  }
+  if (window.Plotly) wrap(window.Plotly);
+  else Object.defineProperty(window, 'Plotly', { configurable: true, get: function () { return P; }, set: function (v) { v && v.newPlot && v !== P ? wrap(v) : P = v; } });
+  // sliders that set a font size themselves start larger, so the number they show stays true
+  function sliders() {
+    ['r-vFont', 'ipcaLabSize', 'ipca2LabSize'].forEach(function (id) {
+      var e = document.getElementById(id); if (!e) return;
+      var f = k(e), base = +(e.dataset.base || (e.dataset.base = e.defaultValue)), last = +(e.dataset.f || 1);
+      if (f === last) return;
+      var was = Math.round(base * last), now = Math.round(base * f); e.dataset.f = f;
+      if (+e.value === was) { if (+e.max && +e.max < now) e.max = now; e.defaultValue = now; e.value = now; ['input', 'change'].forEach(function (v) { e.dispatchEvent(new Event(v, { bubbles: true })); }); }
+    });
+  }
+  function again() {
+    sliders();
+    seen.forEach(function (s, el) { if (el.isConnected && el.classList.contains('js-plotly-plot')) draw(P.__react, el, s.t, s.l, s.cfg); });
+  }
+  window.addEventListener('load', sliders);
+  window.addEventListener('r-chart', again);   // sent by the preview bar when the design is switched
+})();
+/* RNA-seq Results tab: the gene box shows its header only; the table opens on request. */
+document.addEventListener('DOMContentLoaded', function () {
+  var card = document.querySelector('#atgcRes .a-genes'); if (!card) return;
+  var bar = card.querySelector('.bar'), title = bar.querySelector('.hd'), b = document.createElement('button');
+  b.type = 'button'; b.className = 'bt sml g-toggle'; b.style.display = 'none';   // the design's CSS shows it
+  b.setAttribute('aria-controls', 'r-gScroll');
+  function set(on) { card.classList.toggle('open', on); b.setAttribute('aria-expanded', String(on)); b.textContent = on ? '\u25b2 Hide table' : '\u25bc Show table'; }
+  b.onclick = function () { set(!card.classList.contains('open')); };
+  title.addEventListener('click', b.onclick);
+  // searching or changing the list opens the table, so the result is seen
+  ['r-gSearch', 'r-gShow'].forEach(function (id) { document.getElementById(id).addEventListener(id === 'r-gShow' ? 'change' : 'input', function () { set(true); }); });
+  bar.appendChild(b); set(false);
+});
+</script>
+<style>
+/* ATGC analysis report - Option C: Workspace
+   Grey contents panel and framed tables and figures; large text; made for interactive reports.
+   Use in R Markdown:  output: html_document: css: option_C.css
+   The outer html:not(#_) wrapper makes these rules win over the theme's. */
+html:not(#_) {
+  & {
+    --r-body: "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --r-head: "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --r-ui: "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --r-size: 19px;
+    --r-lh: 1.6;
+    --r-tsize: 17px;
+    --r-ink: #20292e;
+    --r-ink2: #5b676e;
+    --r-headink: #172126;
+    --r-accent: #0f6b73;
+    --r-line: #e1e6e8;
+    --r-rule: #ccd4d7;
+    --r-tint: #f4f6f7;
+    --r-thbg: #f4f6f7;
+    --r-ctl: #c6cfd2;
+    --r-radius: 6px;
+    --r-page: none;
+    --r-toc: 250px;
+    --r-measure: none;
+    --r-cell: 8px 12px;
+  }
+
+  /* ---------- page ---------- */
+  & { font-size: 10px; }
+  body { font-family: var(--r-body); font-size: var(--r-size); line-height: var(--r-lh); color: var(--r-ink); background: #fff; text-align: left; max-width: none !important; }
+  .main-container { max-width: var(--r-page) !important; margin: 0 auto !important; padding: 0 32px 64px; }
+  .toc-content { padding: 0; }
+  p, .section > ul > li, .section > ol > li { max-width: var(--r-measure); }
+  p { margin: 0 0 .8em; }
+  .section p:not(.caption) { text-align: inherit; }
+  .lead { font-weight: 400; }
+  .section hr:last-child { display: none; }
+  a { color: var(--r-accent); }
+  hr { border: 0; border-top: 1px solid var(--r-line); margin: 28px 0; }
+  code { font-family: Consolas, Menlo, monospace; font-size: .9em; color: inherit; background: var(--r-tint); padding: 1px 4px; border-radius: 2px; }
+  pre { background: var(--r-tint); border: 1px solid var(--r-line); border-radius: var(--r-radius); font-size: 15.5px; }
+  blockquote { font-size: 1em; border-left: 3px solid var(--r-line); padding: 4px 0 4px 16px; margin: 12px 0; }
+  blockquote p { margin: 0; }
+
+  /* ---------- masthead and title ---------- */
+  :is(.toc-content, .main-container) > div[style*="space-between"], .atgc-report-header { padding: 18px 0 14px !important; margin: 0 0 30px !important; border-bottom: 1px solid var(--r-line) !important; }
+  :is(.toc-content, .main-container) > div[style*="space-between"] img, .atgc-report-header img { height: 50px !important; }
+  h1, h2, h3, h4, h5, h6 { font-family: var(--r-head); color: var(--r-headink); font-weight: 600; line-height: 1.25; letter-spacing: 0; }
+  h1.title { font-size: 39px; margin: 0 0 6px; }
+  h3.subtitle { font-size: 22px; font-weight: 400; color: var(--r-ink2); margin: 0 0 24px; }
+  h1 { font-size: 30px; margin: 48px 0 14px; }
+  h2 { font-size: 23.5px; margin: 32px 0 10px; }
+  h3 { font-size: 21px; margin: 26px 0 8px; }
+  h4 { font-size: 19px; margin: 20px 0 8px; }
+  h5, h6 { font-size: 18px; font-weight: 400; color: var(--r-ink); margin: 14px 0 6px; }
+  .section { scroll-margin-top: 16px; }
+
+  /* ---------- contents list ---------- */
+  @media (min-width: 768px) {
+    .main-container > .row { display: flex; gap: 48px; margin: 0; }
+    .main-container > .row::before, .main-container > .row::after { content: none; }
+    .main-container > .row > div:first-child { flex: 0 0 var(--r-toc); width: var(--r-toc); padding: 0; }
+    .main-container > .row > .toc-content { flex: 1 1 0; min-width: 0; width: auto; }
+    #TOC.tocify { position: sticky; top: 24px; width: 100% !important; max-width: none; max-height: calc(100vh - 48px); margin: 24px 0 0 !important; }
+  }
+  #TOC.tocify { border: 0; border-radius: 0; background: none; font-family: var(--r-ui); font-size: 17px; }
+  .tocify ul, .tocify li { line-height: 1.35; }
+  .tocify .list-group-item { border: 0; background: none; color: var(--r-ink2); padding: 6px 10px 6px 14px; text-indent: 0; border-left: 2px solid var(--r-line); margin: 0; }
+  .tocify-subheader { text-indent: 0; }
+  .tocify-subheader .list-group-item { padding-left: 28px; font-size: 15.5px; }
+  .tocify-subheader .tocify-subheader .list-group-item { padding-left: 40px; }
+  .tocify .list-group-item:hover { color: var(--r-ink); background: var(--r-tint); }
+  .tocify .list-group-item.active, .tocify .list-group-item.active:hover { color: var(--r-accent); background: none; border-left-color: var(--r-accent); font-weight: 600; }
+
+  /* ---------- tables: static, knitr and DataTables all look the same ---------- */
+  .main-container table:not(#atgcRes table, #atgcShared table) { font-family: var(--r-ui); font-size: var(--r-tsize); font-variant-numeric: tabular-nums; border-collapse: collapse; background: none; }
+  table.dataTable, table.dataTable.no-footer { border: 0; border-bottom: 1px solid var(--r-rule); }
+  .main-container table:not(#atgcRes table, #atgcShared table) > thead > tr > th { font-weight: 600; color: var(--r-headink); background-color: var(--r-thbg); border: 0 !important; border-bottom: 1px solid var(--r-rule) !important; padding: var(--r-cell) !important; vertical-align: bottom; }
+  table.dataTable > thead > tr > th.sorting, table.dataTable > thead > tr > th.sorting_asc, table.dataTable > thead > tr > th.sorting_desc { padding-right: 20px !important; }
+  .main-container table:not(#atgcRes table, #atgcShared table) > tbody > tr > td { border: 0 !important; border-bottom: 1px solid var(--r-line) !important; padding: var(--r-cell) !important; background-color: transparent; box-shadow: none; color: var(--r-ink); }
+  /* scrolling DataTables keep a hidden copy of the header inside the body: keep it collapsed */
+  .main-container .dataTables_scrollBody > table.dataTable:not(#atgcRes table, #atgcShared table) > thead > tr > th { padding-top: 0 !important; padding-bottom: 0 !important; border: 0 !important; background: none; }
+  .main-container table:not(#atgcRes table, #atgcShared table) > tbody > tr { background-color: transparent; }
+  .main-container table.dataTable > tbody > tr:hover > td { background-color: var(--r-tint); }
+  .main-container #signatures table > tbody > tr > td { font-size: 18px; padding: 12px 0 !important; }
+  .main-container table > caption, .rpt-table-legend { color: var(--r-ink2) !important; font-family: var(--r-ui); font-size: 17px; text-align: left !important; padding: 8px 0 !important; }
+  .dataTables_wrapper { font-family: var(--r-ui); font-size: 17px; color: var(--r-ink2); }
+  .dataTables_wrapper .dataTables_length, .dataTables_wrapper .dataTables_filter, .dataTables_wrapper .dataTables_info, .dataTables_wrapper .dataTables_paginate { color: var(--r-ink2); font-size: 17px; }
+  .dataTables_wrapper .dataTables_info { padding-top: 12px; }
+  .dataTables_wrapper .dataTables_paginate { padding-top: 6px; }
+  .dataTables_wrapper label { font-weight: 400; }
+  .dataTables_wrapper .dataTables_length { margin: 4px 0 8px; }
+  div.dt-buttons { margin: 0 16px 8px 0; }
+  .dataTables_wrapper .dataTables_filter { margin-bottom: 8px; }
+  input[type=search], input[type=text], input[type=number], select, textarea { font-family: var(--r-ui); border: 1px solid var(--r-ctl) !important; border-radius: var(--r-radius) !important; background-color: #fff; color: var(--r-ink); padding: 4px 8px; }
+  button.dt-button, div.dt-button, a.dt-button, .btn, .rpt-exp-btn, .main-container button:not([role=tab], .close, .more, .dt-button *) { font-family: var(--r-ui); font-size: 16px; color: var(--r-ink); background: #fff; border: 1px solid var(--r-ctl); border-radius: var(--r-radius); box-shadow: none; text-shadow: none; padding: 4px 10px; }
+  button.dt-button:hover:not(.disabled), .btn:hover, .rpt-exp-btn:hover { background: var(--r-tint); border-color: var(--r-accent); color: var(--r-accent); }
+  .dataTables_wrapper .dataTables_paginate .paginate_button, .dataTables_wrapper .dataTables_paginate .paginate_button.disabled { border: 0 !important; background: none !important; color: var(--r-ink2) !important; padding: 4px 9px; min-width: 0; }
+  .dataTables_wrapper .dataTables_paginate .paginate_button.current, .dataTables_wrapper .dataTables_paginate .paginate_button:hover:not(.disabled) { color: var(--r-accent) !important; font-weight: 600; box-shadow: inset 0 -2px 0 var(--r-accent) !important; }
+
+  /* ---------- tabs: "tabs" and "pills" become one style ---------- */
+  .nav-tabs, .nav-pills { font-family: var(--r-ui); border-bottom: 1px solid var(--r-line); margin: 10px 0 0; }
+  .nav-tabs > li, .nav-pills > li { margin: 0 20px -1px 0; }
+  .nav-tabs > li > a, .nav-pills > li > a { font-size: 17.5px; color: var(--r-ink2) !important; background: none !important; border: 0 !important; border-bottom: 2px solid transparent !important; border-radius: 0; padding: 8px 0; margin: 0; }
+  .nav-tabs > li > a:hover, .nav-pills > li > a:hover { color: var(--r-ink) !important; border-bottom-color: var(--r-ctl) !important; }
+  .nav-tabs > li.active > a, .nav-pills > li.active > a { color: var(--r-accent) !important; font-weight: 600; border-bottom-color: var(--r-accent) !important; }
+  .tab-content { padding-top: 14px; }
+
+  /* ---------- figures ---------- */
+  .figure { margin: 18px 0 26px; }
+  p.caption { font-family: var(--r-ui); font-size: 17px; line-height: 1.5; color: var(--r-ink2); text-align: left; max-width: 760px; margin: 10px auto 0; }
+  p.caption strong { color: var(--r-ink); }
+  .main-container [style*="#2c3e50"] { color: var(--r-ink2) !important; font-size: 17px !important; }
+
+  /* ---------- interactive widgets (they already read these variables) ---------- */
+  :is(#atgcRes, #atgcShared) { --bg: var(--r-tint); --ink: var(--r-ink); --ink2: var(--r-ink2); --line: var(--r-line); --accent: var(--r-accent); font-family: var(--r-ui); font-size: 18px; border-radius: var(--r-radius); }
+  :is(#atgcRes, #atgcShared) .crd { border-radius: var(--r-radius); }
+  .glob, .crosstalk-input { border-color: var(--r-line); border-radius: var(--r-radius); }
+
+  /* ---------- print / save as PDF ---------- */
+  @media print {
+    @page { margin: 16mm 14mm; }
+    body { font-size: 13.5pt; }
+    .main-container { padding: 0; }
+    .main-container > .row { display: block; margin: 0; }
+    .main-container > .row > .toc-content { width: 100%; float: none; padding: 0; }
+    /* scrolling tables: print the table's own header instead of the separate on-screen one */
+    .dataTables_scrollHead, .dataTables_scrollBody { overflow: visible !important; }
+    .dataTables_scrollHead thead { display: none; }
+    .main-container .dataTables_scrollBody > table.dataTable:not(#atgcRes table, #atgcShared table) > thead > tr { height: auto !important; }
+    .main-container .dataTables_scrollBody > table.dataTable:not(#atgcRes table, #atgcShared table) > thead > tr > th { height: auto !important; padding: var(--r-cell) !important; border-bottom: 1px solid var(--r-rule) !important; }
+    .dataTables_scrollBody .dataTables_sizing { height: auto !important; overflow: visible !important; visibility: visible !important; }
+    .main-container > .row > div:first-child, .dt-buttons, .dataTables_filter, .dataTables_length, .dataTables_paginate, .rpt-exp-bar { display: none !important; }
+    h1, h2, h3, h4 { break-after: avoid; }
+    .figure, tr, img { break-inside: avoid; }
+  }
+
+  /* ---------- Option C only ---------- */
+  .main-container { padding: 0 !important; }
+  /* reports without a contents panel (Visium HD) */
+  .main-container:not(:has(> .row > .toc-content)) { padding: 0 48px 64px !important; max-width: 1196px !important; }
+  @media (min-width: 768px) {
+    .main-container > .row { gap: 0; }
+    .main-container > .row > div:first-child { background: #f4f6f7; border-right: 1px solid #e1e6e8; }
+    .main-container > .row > .toc-content { padding: 0 48px 64px; max-width: 1196px; }
+    #TOC.tocify { margin: 0 !important; top: 0; padding: 24px 14px; max-height: 100vh; }
+  }
+  .tocify .list-group-item { border-left: 0; border-radius: 5px; padding: 7px 12px; margin-bottom: 2px; }
+  .tocify-subheader .list-group-item { padding-left: 26px; }
+  .tocify .list-group-item:hover { background: #e8edee; }
+  .tocify .list-group-item.active, .tocify .list-group-item.active:hover { background: #fff; box-shadow: 0 0 0 1px #d6dddf; }
+  h1 { font-size: 28.5px; }
+  h1.title { font-size: 35px; }
+  .html-widget.datatables { border: 1px solid #e1e6e8; border-radius: 6px; padding: 16px 18px; }
+  .html-widget.datatables { height: auto !important; margin: 14px 0 22px; overflow: hidden; }
+  .section > table { width: 100%; }
+
+  /* ---------- chart areas: one frame for all ---------- */
+  .figure, .section .float, .section:not(.unnumbered, #signatures) p:has(> img:not([style*="vertical-align"])), .section div[style*="border-radius:8px"][style*="padding:14px"] { border: 1px solid var(--r-line) !important; border-radius: var(--r-radius) !important; padding: 16px 18px !important; margin: 16px 0 24px !important; max-width: none; background: #fff; }
+  /* widgets measure their own box, so their frame is drawn around them (13px = 12px space + 1px line) */
+  .html-widget:is(.plotly, .chromoMap) { width: calc(100% - 26px) !important; margin: 29px 13px 37px !important; border-radius: 1px; box-shadow: 0 0 0 12px #fff, 0 0 0 13px var(--r-line); overflow-x: auto; }
+  .section:not(.unnumbered, #signatures) p:has(> img:not([style*="vertical-align"])) > img, .section .float > img { display: block !important; margin-left: auto !important; margin-right: auto !important; }
+  :is(#atgcRes, #atgcShared) { border: 1px solid var(--r-line); }
+  /* caption inside the frame, below a thin line */
+  p.caption, .section .float > .figcaption, .section:not(.unnumbered, #signatures) p:has(> img:not([style*="vertical-align"])) + p:is(.caption, [style*="#2c3e50"]), .html-widget:is(.plotly, .chromoMap) + script + p:is(.caption, [style*="#2c3e50"]) { font-family: var(--r-ui); font-size: 17px !important; line-height: 1.5; color: var(--r-ink2) !important; text-align: left !important; max-width: none; border-top: 1px solid var(--r-line); margin: 14px 0 0; padding: 10px 0 0 !important; }
+  /* an image paragraph or widget followed by its caption or by another panel: join them into one frame */
+  .section:not(.unnumbered, #signatures) p:has(> img:not([style*="vertical-align"])):has(+ p > img), .section:not(.unnumbered, #signatures) p:has(> img:not([style*="vertical-align"])):has(+ p:is(.caption, [style*="#2c3e50"])) { margin-bottom: 0 !important; border-bottom: 0 !important; border-bottom-left-radius: 0 !important; border-bottom-right-radius: 0 !important; }
+  .section:not(.unnumbered, #signatures) p:has(> img:not([style*="vertical-align"])) + p:has(> img:not([style*="vertical-align"])) { margin-top: 0 !important; border-top: 0 !important; border-top-left-radius: 0 !important; border-top-right-radius: 0 !important; }
+  .html-widget:is(.plotly, .chromoMap):has(+ script + p:is(.caption, [style*="#2c3e50"])) { margin-bottom: 0 !important; }
+  .html-widget:is(.plotly, .chromoMap) + script + p:is(.caption, [style*="#2c3e50"]) { position: relative; background: #fff; }
+  .section:not(.unnumbered, #signatures) p:has(> img:not([style*="vertical-align"])) + p:is(.caption, [style*="#2c3e50"]), .html-widget:is(.plotly, .chromoMap) + script + p:is(.caption, [style*="#2c3e50"]) { border: 1px solid var(--r-line); border-radius: 0 0 var(--r-radius) var(--r-radius); margin: 0 0 24px; padding: 10px 18px 12px !important; }
+
+  /* ---------- RNA-seq Results tab ---------- */
+  #atgcRes .key { display: none; }
+  #atgcRes .work { grid-template-rows: auto 1fr; grid-template-areas: "tabs insp" "genes insp"; }
+  @container (max-width: 820px) { #atgcRes .work { grid-template-rows: none; grid-template-areas: "tabs" "insp" "genes"; } }
+  #atgcRes .a-genes .g-toggle { display: inline-block !important; margin-left: auto; }
+  #atgcRes .a-genes .bar > .hd { cursor: pointer; }
+  #atgcRes .a-genes:not(.open) :is(.scroll, .more) { display: none; }
+  #atgcRes .a-genes:not(.open) .bar { margin-bottom: 0; }
+
+  /* ---------- interactive panels, scaled ---------- */
+  :is(#atgcRes,#atgcShared) { font-size: 19.5px; }
+  :is(#atgcRes,#atgcShared) .sml { font-size: 17px; }
+  :is(#atgcRes,#atgcShared) .cnt { font-size: 15.5px; }
+  :is(#atgcRes,#atgcShared) .lead { font-size: 22px; }
+  :is(#atgcRes,#atgcShared) .chip { font-size: 17px; }
+  :is(#atgcRes,#atgcShared) .tabs.sub button { font-size: 18px; }
+  :is(#atgcRes,#atgcShared) .opts summary { font-size: 18px; }
+  :is(#atgcRes,#atgcShared) legend { font-size: 17px; }
+  :is(#atgcRes,#atgcShared) .og label { font-size: 18px; }
+  :is(#atgcRes,#atgcShared) .og output { font-size: 17px; }
+  :is(#atgcRes,#atgcShared) .abox .chip { font-size: 18px; }
+  :is(#atgcRes,#atgcShared) .bar label { font-size: 18px; }
+  :is(#atgcRes,#atgcShared) .more { font-size: 18px; }
+  :is(#atgcRes,#atgcShared) table { font-size: 18px; }
+  :is(#atgcRes,#atgcShared) thead th { font-size: 17px; }
+  :is(#atgcRes,#atgcShared) .tag { font-size: 15.5px; }
+  :is(#atgcRes,#atgcShared) .stat { font-size: 18px; }
+  :is(#atgcRes,#atgcShared) .note { font-size: 17px; }
+  /* ---------- heading scale: each level clearly smaller than the one above ---------- */
+  h1.title { font-size: 46px; font-weight: 700; line-height: 1.15; margin: 0 0 10px; }
+  h3.subtitle { font-size: 24px; margin-bottom: 32px; }
+  h1 { font-size: 38px; font-weight: 700; margin: 72px 0 18px; }
+  h2 { font-size: 29px; font-weight: 600; margin: 46px 0 14px; }
+  h3 { font-size: 23px; font-weight: 600; margin: 34px 0 10px; }
+  h4 { font-size: 19px; font-weight: 700; margin: 26px 0 8px; }
+  h5, h6 { font-size: 19px; }
+  /* reports whose main sections start at heading level 2: same look, one level up */
+  .toc-content:where(:not(:has(> .section.level1))) > .section.level2 > h2 { font-size: 38px; font-weight: 700; margin: 72px 0 18px; }
+  .toc-content:where(:not(:has(> .section.level1))) > .section.level2 > .section.level3 > h3 { font-size: 29px; margin: 46px 0 14px; }
+  .toc-content:where(:not(:has(> .section.level1))) > .section.level2 > .section.level3 > .section.level4 > h4 { font-size: 23px; font-weight: 600; margin: 34px 0 10px; }
+  :is(#atgcRes, #atgcShared) .hd1 { font-size: 27px; }
+  :is(#atgcRes, #atgcShared) .hd2 { font-size: 23px; }
+  :is(#atgcRes, #atgcShared) .hd3 { font-size: 19px; }
+  /* Results tab: 15% larger instead of 30%; same for the summary sentence of the shared-genes section */
+  #atgcRes { --r-chart: 1.15; }
+  #atgcRes { font-size: 16px; }
+  #atgcRes .hd1 { font-size: 27.5px; }
+  #atgcRes .hd2 { font-size: 20.5px; }
+  #atgcRes .hd3 { font-size: 17px; }
+  #atgcRes .sml { font-size: 15px; }
+  #atgcRes .cnt { font-size: 14px; }
+  #atgcRes .lead { font-size: 19.5px; }
+  #atgcRes .chip { font-size: 15px; }
+  #atgcRes .tabs.sub button { font-size: 16px; }
+  #atgcRes .opts summary { font-size: 16px; }
+  #atgcRes legend { font-size: 15px; }
+  #atgcRes .og label { font-size: 16px; }
+  #atgcRes .og output { font-size: 15px; }
+  #atgcRes .abox .chip { font-size: 16px; }
+  #atgcRes .bar label { font-size: 16px; }
+  #atgcRes .more { font-size: 16px; }
+  #atgcRes table { font-size: 16px; }
+  #atgcRes thead th { font-size: 15px; }
+  #atgcRes .tag { font-size: 14px; }
+  #atgcRes .stat { font-size: 16px; }
+  #atgcRes .note { font-size: 15px; }
+  #atgcRes button:not([role=tab], .close, .more) { font-size: 14.5px; }
+  #atgcShared .lead { font-size: 19.5px; }
+  .main-container:not(:has(> .row > .toc-content)) { max-width: 1436px !important; }
+  .html-widget.datatables:has(.dt-button-collection) { overflow: visible; }  /* open download menus are not cut off */
+  /* more room for the larger text */
+  @media (min-width: 768px) {
+    .main-container > .row > div:first-child { flex-basis: 280px; width: 280px; }
+    .main-container > .row > .toc-content { max-width: 1436px; }
+  }
+  /* ---------- lettering in charts ---------- */
+  & { --r-chart: 1.3; }   /* live charts: read by chart_text.js */
+  .chromoMap svg text[style*="middle"] { font-size: 14px; }   /* chromosome map; its legend is large already */
+  .chromoMap svg .tick text { font-size: 15px; }
+  .chromoMap svg .tick text[x="9"] { font-size: 20px; }
+  .html-widget.chromoMap { overflow-y: hidden; }
+  /* picture charts: shown 30% larger, up to the full width of their frame, so their letters grow too */
+  .section:not(.unnumbered, #signatures, .unlisted) :is(p, .figure, figure, div):not(td *, #atgcRes *, #atgcShared *) > img:not([style*="vertical-align"]):not([width$="%"], [style*="width:"]) { zoom: 1.3; max-width: 100% !important; }
+  .section:not(.unnumbered, #signatures, .unlisted) :is(p, .figure, figure, div):not(td *, #atgcRes *, #atgcShared *) > img:not([style*="vertical-align"]):is([width$="%"], [style*="width:"]) { width: 100% !important; }
+  .section:not(.unnumbered, #signatures, .unlisted) :is(p, .figure, figure, div):not(td *, #atgcRes *, #atgcShared *) > img:not([style*="vertical-align"])[width="50%"] { width: 65% !important; }
+  .section:not(.unnumbered, #signatures, .unlisted) :is(p, .figure, figure, div):not(td *, #atgcRes *, #atgcShared *) > img:not([style*="vertical-align"])[width="60%"] { width: 78% !important; }
+  .section:not(.unnumbered, #signatures, .unlisted) :is(p, .figure, figure, div):not(td *, #atgcRes *, #atgcShared *) > img:not([style*="vertical-align"])[width="65%"] { width: 85% !important; }
+  .section:not(.unnumbered, #signatures, .unlisted) :is(p, .figure, figure, div):not(td *, #atgcRes *, #atgcShared *) > img:not([style*="vertical-align"])[width="70%"] { width: 91% !important; }
+  /* sort arrows get their own space beside right-aligned headers; numbers stay lined up under them */
+  .main-container table.dataTable:not(#atgcRes table, #atgcShared table) > thead > tr > th:is(.sorting, .sorting_asc, .sorting_desc) { padding-right: 24px !important; }
+  .main-container table.dataTable:not(#atgcRes table, #atgcShared table) > tbody > tr > td.dt-right { padding-right: 24px !important; }
+  /* wide tables: tighter group columns, and scroll instead of being cut off */
+  .html-widget.datatables { overflow-x: auto; }
+  table.dataTable td.agg-grp-col { min-width: 130px; }
+  :is(#atgcRes, #atgcShared) :is(.note, .lead) { max-width: none; }
+  @media print { body { font-size: 13pt; } }
+}
+</style>
 </head>
 
 <body>
