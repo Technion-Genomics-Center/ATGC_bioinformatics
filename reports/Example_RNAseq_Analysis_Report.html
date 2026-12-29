@@ -6492,6 +6492,8 @@ html:not(#_) {
   #atgcRes .a-genes .bar > .hd { cursor: pointer; }
   #atgcRes .a-genes:not(.open) :is(.scroll, .more) { display: none; }
   #atgcRes .a-genes:not(.open) .bar { margin-bottom: 0; }
+  #atgcRes .comps button[aria-current=true] { background: color-mix(in srgb, var(--r-accent) 18%, #fff) !important; border-color: var(--r-accent) !important; box-shadow: inset 0 0 0 1px var(--r-accent) !important; color: var(--r-ink) !important; }
+  #atgcRes .comps button[aria-current=true] * { color: inherit; }
 
   /* ---------- interactive panels, scaled ---------- */
   :is(#atgcRes,#atgcShared) { font-size: 19.5px; }
