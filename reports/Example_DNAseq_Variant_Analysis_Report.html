@@ -4463,6 +4463,231 @@ document.addEventListener('DOMContentLoaded', function () {
   bar.appendChild(b); set(false);
 });
 </script>
+<script>
+/* Settings of the statistics panel for this report. "col", "pct", "n", "of" and "sample" are column headers of the table. */
+window.ATGC_STATS = {
+ "sample": "Sample",
+ "cards": [
+  {
+   "key": "sequencing",
+   "name": "Sequencing",
+   "col": "Raw read pairs",
+   "scale": 1000000.0,
+   "big": "{avg} million",
+   "small": "read pairs per sample on average",
+   "title": "Reads sequenced per sample",
+   "lead": "{sum} million read pairs from {n} samples: {min} to {max} million per sample.",
+   "axis": "Read pairs, million",
+   "file": "sequencing_and_mapping"
+  },
+  {
+   "key": "mapping",
+   "name": "Mapping",
+   "file": "sequencing_and_mapping",
+   "small": "of reads uniquely mapped",
+   "title": "Where the reads map in the genome",
+   "lead": "{min} to {max} of the trimmed reads of each sample map to a single place in the genome.",
+   "axis": "% of trimmed reads",
+   "parts": [
+    {
+     "name": "Uniquely mapped",
+     "pct": "Uniquely mapped (%)",
+     "of": "Trimmed read pairs"
+    },
+    {
+     "name": "Multi-mapped",
+     "pct": "Multi-mapped (%)",
+     "of": "Trimmed read pairs"
+    },
+    {
+     "name": "Unmapped",
+     "pct": "Unmapped (%)",
+     "of": "Trimmed read pairs"
+    }
+   ]
+  },
+  {
+   "key": "coverage",
+   "name": "Coverage",
+   "file": "sequencing_and_mapping",
+   "col": "Mean depth (×)",
+   "digits": 0,
+   "big": "{avg}×",
+   "small": "mean depth on average",
+   "title": "Depth of coverage per sample",
+   "lead": "Each position of the nuclear genome is covered by {min} to {max} reads on average, depending on the sample.",
+   "axis": "Mean depth (×)"
+  }
+ ]
+};
+/* ATGC reports: statistics panel (cards, summary line, bar chart, CSV button) in place of the per-sample read table.
+   It reads the numbers from the table already in the page, so the analysis code does not change. Needs no other library.
+   Settings for each report type: window.ATGC_STATS (see the README). If a column is not found, the table stays as it was
+   and the browser console says which column is missing. */
+document.addEventListener('DOMContentLoaded', function () {
+  var S = window.ATGC_STATS; if (!S || document.getElementById('atgcStats')) return;
+  var COL = ['#007a99', '#e8a020', '#a04a78'], INK = '#20292e', INK2 = '#5b676e', LINE = '#e1e6e8', FONT = 'Segoe UI, Helvetica Neue, Arial, sans-serif', NS = 'http://www.w3.org/2000/svg';
+  function el(t, a) { var e = document.createElement(t); Object.keys(a || {}).forEach(function (k) { k === 'text' ? e.textContent = a[k] : e.setAttribute(k, a[k]); }); [].slice.call(arguments, 2).forEach(function (c) { if (c) e.append(c); }); return e; }
+  function svg(t, a, text) { var e = document.createElementNS(NS, t); Object.keys(a || {}).forEach(function (k) { e.setAttribute(k, a[k]); }); if (text != null) e.textContent = text; return e; }
+  function norm(s) { return String(s).replace(/\s+/g, ' ').trim().toLowerCase(); }
+  function clean(s) { var t = document.createElement('template'); t.innerHTML = String(s); return t.content.textContent.replace(/\s+/g, ' ').trim(); }
+  function num(v) { if (typeof v === 'number') return v; var m = String(v == null ? '' : v).replace(/,/g, '').match(/-?\d+(\.\d+)?/); return m ? +m[0] : NaN; }
+
+  // ---- the tables in the page: DataTables (their data is JSON) and plain HTML tables
+  var pool = [];
+  [].forEach.call(document.querySelectorAll('.datatables.html-widget'), function (w) {
+    var s = document.querySelector('script[data-for="' + w.id + '"]'), x; if (!s) return;
+    try { x = JSON.parse(s.textContent).x; } catch (e) { return; }
+    if (!x || !x.container || !Array.isArray(x.data)) return;
+    var t = document.createElement('template'); t.innerHTML = x.container;
+    var head = [].map.call(t.content.querySelectorAll('thead tr:last-child th'), function (h) { return clean(h.innerHTML); }), data = x.data;
+    if (head[0] === '' && head.length === data.length) { head = head.slice(1); data = data.slice(1); }   // row numbers
+    pool.push({ node: w, script: s, head: head, data: data, caption: x.caption ? clean(x.caption) : '' });
+  });
+  [].forEach.call(document.querySelectorAll('table'), function (t) {
+    if (t.closest('.html-widget') || !t.tHead || !t.tBodies[0]) return;
+    var head = [].map.call(t.tHead.rows[t.tHead.rows.length - 1].cells, function (c) { return clean(c.innerHTML); }), rows = [].slice.call(t.tBodies[0].rows);
+    pool.push({ node: t, head: head, data: head.map(function (_, j) { return rows.map(function (r) { return r.cells[j] ? clean(r.cells[j].innerHTML) : ''; }); }), caption: t.caption ? clean(t.caption.innerHTML) : '' });
+  });
+  function has(t, c) { return t.head.some(function (h) { return norm(h) === norm(c); }); }
+  function cols(c) { return c.parts ? c.parts.reduce(function (a, p) { return a.concat([p.pct, p.n, p.of].filter(Boolean)); }, []) : [c.col]; }
+  var bad = false;
+  S.cards.forEach(function (c) {
+    var need = cols(c).concat(S.sample);
+    c.t = pool.find(function (t) { return need.every(function (n) { return has(t, n); }); });
+    if (!c.t) { bad = true; console.warn('Statistics panel: no table with the columns ' + need.join(' | ')); }
+  });
+  if (bad) return;
+  function raw(t, c) { return t.data[t.head.findIndex(function (h) { return norm(h) === norm(c); })]; }
+  function vals(t, c) { return raw(t, c).map(num); }
+  function isPct(h) { return /\(%\)/.test(h); }
+  function frac(t) {   // R tables often hold 0.92 and show 92%
+    if (t.f == null) { var all = []; t.head.forEach(function (h, j) { if (isPct(h)) all = all.concat(t.data[j].map(num)); }); all = all.filter(isFinite); t.f = all.length && Math.max.apply(null, all) <= 1 ? 100 : 1; }
+    return t.f;
+  }
+  function pctVals(t, c) { return vals(t, c).map(function (v) { return v * (isPct(c) ? frac(t) : 1); }); }
+  function show1(t, j, i) {
+    var v = t.data[j][i]; if (v == null || v === '') return 'not available';
+    if (typeof v !== 'number') return clean(v);
+    if (isPct(t.head[j])) return (v * frac(t)).toFixed(1) + '%';
+    return Number.isInteger(v) ? v.toLocaleString('en-US') : v.toLocaleString('en-US', { maximumFractionDigits: 2 });
+  }
+
+  // ---- numbers and texts of each card
+  function fill(s, c) { return s.replace(/\{(\w+)\}/g, function (_, k) { return c.st[k]; }); }
+  S.cards.forEach(function (c) {
+    var t = c.t; c.names = raw(t, S.sample).map(clean); c.digits = c.digits == null ? 1 : c.digits;
+    c.off = S.excluded ? raw(t, S.excluded.col).map(function (v) { return norm(v) === norm(S.excluded.is); }) : c.names.map(function () { return false; });
+    if (c.parts) c.parts.forEach(function (p) { p.p = pctVals(t, p.pct); p.v = (p.n ? vals(t, p.n) : p.p.map(function (q, i) { return q / 100 * vals(t, p.of)[i]; })).map(function (v) { return v / 1e6; }); });
+    else c.v = pctVals(t, c.col).map(function (v) { return v / (c.scale || 1); });
+    var u = (c.parts ? c.parts[0].p : c.v).filter(function (v, i) { return isFinite(v) && !c.off[i]; }), sum = u.reduce(function (a, b) { return a + b; }, 0);
+    c.mean = sum / u.length;
+    var f = function (v) { return v.toLocaleString('en-US', { minimumFractionDigits: c.digits, maximumFractionDigits: c.digits }) + (c.parts || c.pct ? '%' : ''); };
+    c.st = { n: u.length, avg: f(c.mean), min: f(Math.min.apply(null, u)), max: f(Math.max.apply(null, u)), sum: Math.round(sum).toLocaleString('en-US') };
+  });
+
+  // ---- drawing
+  var ctx = document.createElement('canvas').getContext('2d');
+  function tw(s, size, bold) { ctx.font = (bold ? '600 ' : '') + size + 'px ' + FONT; return ctx.measureText(s).width; }
+  function step(max) { var r = max / 6, p = Math.pow(10, Math.floor(Math.log10(r))); return [1, 2, 2.5, 5, 10].map(function (k) { return k * p; }).find(function (s) { return s >= r; }); }
+  function fig(c, W, title) {
+    var pc = c.pct || (c.parts && c.unit.value === 'p'), P = c.parts ? c.parts.map(function (p, j) { return { name: p.name, v: pc ? p.p : p.v, col: COL[j] }; }) : [{ name: c.name, v: c.v, col: COL[0] }];
+    var ix = c.names.map(function (_, i) { return i; }), key = P[0].v; if (c.order.value === 'low') ix.sort(function (a, b) { return (isFinite(key[a]) ? key[a] : -1) - (isFinite(key[b]) ? key[b] : -1); });
+    var tot = c.names.map(function (_, i) { return P.reduce(function (a, p) { return a + (p.v[i] || 0); }, 0); }), avg = !c.parts && !c.pct && ix.length > 3;
+    var rh = ix.length > 30 ? 22 : 27, bh = Math.round(rh * .72), fs = rh < 27 ? 13 : 14, lab = Math.min(Math.max.apply(null, c.names.map(function (s) { return tw(s, 15); })), W * .35), L = Math.ceil(lab) + 12, R = 40;
+    var leg = P.length > 1 ? P.map(function (p) { return [p.name, p.col]; }) : []; if (c.off.some(Boolean)) leg.push([S.excluded.label, 'hatch']);
+    var T = (title ? 40 : 6) + (leg.length ? 32 : 0) + (avg ? 22 : 0), H = T + ix.length * rh + 58, max = pc ? 100 : Math.max.apply(null, tot.concat(1e-9)) * 1.04, st = pc ? 20 : step(max), x = function (v) { return L + v / max * (W - L - R); };
+    var s = svg('svg', { xmlns: NS, viewBox: '0 0 ' + W + ' ' + H, width: W, height: H, 'font-family': FONT, fill: INK }), id = 'h' + c.key + (title ? 'f' : '');
+    var d = svg('defs'), pat = svg('pattern', { id: id, width: 7, height: 7, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }); pat.append(svg('rect', { width: 7, height: 7, fill: '#d3e6ec' }), svg('rect', { width: 1.6, height: 7, fill: COL[0] })); d.append(pat); s.append(d);
+    if (title) s.append(svg('rect', { width: W, height: H, fill: '#fff' }), svg('text', { x: 10, y: 26, 'font-size': 19, 'font-weight': 600 }, c.title));
+    var lx = L, ly = (title ? 40 : 6) + 12; leg.forEach(function (g) { s.append(svg('rect', { x: lx, y: ly - 9, width: 11, height: 11, fill: g[1] === 'hatch' ? 'url(#' + id + ')' : g[1] }), svg('text', { x: lx + 18, y: ly + 2, 'font-size': 15 }, g[0])); lx += tw(g[0], 15) + 44; });
+    var B = T + ix.length * rh;
+    for (var v = 0; v <= max + 1e-9; v += st) { s.append(svg('line', { x1: x(v), x2: x(v), y1: T, y2: B, stroke: v ? LINE : '#ccd4d7' }), svg('text', { x: x(v), y: B + 19, 'font-size': 14, 'text-anchor': 'middle' }, (+v.toFixed(6)).toLocaleString('en-US'))); }
+    s.append(svg('text', { x: (L + W - R) / 2, y: B + 46, 'font-size': 16, 'text-anchor': 'middle' }, c.parts && !pc ? 'Reads, million' : c.axis));
+    c.rows = [];
+    ix.forEach(function (i, r) {
+      var y = T + r * rh, my = y + rh / 2, g = svg('g', { 'data-i': i }), nm = c.names[i]; while (nm.length > 4 && tw(nm, 15) > lab + 1) nm = nm.slice(0, -2) + '\u2026';
+      var back = svg('rect', { x: 0, y: y, width: W, height: rh, fill: 'transparent' }); g.append(back, svg('text', { x: L - 10, y: my + 5, 'font-size': rh < 27 ? 14 : 15, 'text-anchor': 'end' }, nm));
+      var at = 0; P.forEach(function (p, j) { var q = p.v[i]; if (!isFinite(q) || q <= 0) return; var a = x(at) + (j ? 1 : 0), b = x(at + q) - (j < P.length - 1 ? 1 : 0); at += q; g.append(svg('rect', { x: a, y: my - bh / 2, width: Math.max(b - a, .5), height: bh, fill: c.off[i] ? 'url(#' + id + ')' : p.col })); });
+      var q = P[0].v[i], t = isFinite(q) ? q.toFixed(pc ? 1 : c.digits) + (pc ? '%' : '') : 'not available', inside = isFinite(q) && x(q) - L > tw(t, fs, true) + 12, a = { x: inside ? L + 5 : x(isFinite(q) ? tot[i] : 0) + 6, y: my + 5, 'font-size': fs, 'font-weight': 600, fill: inside && !c.off[i] ? '#fff' : INK };
+      if (inside && c.off[i]) { a.stroke = '#d3e6ec'; a['stroke-width'] = 4; a['paint-order'] = 'stroke'; }
+      g.append(svg('text', a, t)); s.append(g); c.rows.push({ i: i, back: back, y: y });
+    });
+    if (avg) { var ax = x(c.mean), at2 = 'Average ' + c.st.avg; s.append(svg('line', { x1: ax, x2: ax, y1: T, y2: B, stroke: INK, 'stroke-width': 1.5, 'stroke-dasharray': '6 4', 'pointer-events': 'none' }), svg('text', { x: ax, y: T - 7, 'font-size': 14, 'text-anchor': 'middle', fill: INK2 }, at2)); }
+    return s;
+  }
+  var tip = el('div', { class: 'tip', role: 'status', hidden: '' });
+  function point(c, row, px, py) {
+    c.rows.forEach(function (r) { r.back.setAttribute('fill', r === row ? '#edf3f4' : 'transparent'); });
+    if (!row) { tip.hidden = true; return; }
+    var t = c.t; tip.replaceChildren(el('div', { class: 'tn', text: c.names[row.i] }));
+    t.head.forEach(function (h, j) { if (norm(h) === norm(S.sample)) return; tip.append(el('div', {}, el('b', { text: show1(t, j, row.i) }), ' ' + h.replace(/\s*\(%\)$/, '').replace(/_/g, ' '))); });
+    c.plot.append(tip); tip.hidden = false;
+    var w = c.plot.clientWidth; tip.style.left = Math.max(0, Math.min(px + 16, w - tip.offsetWidth - 4)) + 'px'; tip.style.top = (py + 18) + 'px';
+  }
+  function draw(c) {
+    var W = Math.max(320, c.plot.clientWidth || 900), s = fig(c, W); c.w = W; s.setAttribute('role', 'img'); s.setAttribute('tabindex', '0'); s.setAttribute('aria-label', c.title + '. ' + c.leadText + ' Use the up and down arrow keys to read each sample.');
+    tip.hidden = true; c.plot.replaceChildren(s); var cur = -1;
+    s.addEventListener('pointermove', function (e) { var g = e.target.closest('g[data-i]'), b = c.plot.getBoundingClientRect(); point(c, g && c.rows.find(function (r) { return r.i === +g.dataset.i; }), e.clientX - b.left, e.clientY - b.top); });
+    s.addEventListener('pointerleave', function () { point(c); });
+    s.addEventListener('keydown', function (e) { var d = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (e.key === 'Escape') return point(c); if (!d) return; e.preventDefault(); cur = Math.max(0, Math.min(c.rows.length - 1, cur + d)); point(c, c.rows[cur], 120, c.rows[cur].y + 10); });
+    s.addEventListener('blur', function () { point(c); });
+  }
+
+  // ---- saving
+  function save(blob, name) { var a = el('a', { download: name }); a.href = URL.createObjectURL(blob); document.body.append(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000); }
+  function svgText(c) { return new XMLSerializer().serializeToString(fig(c, 1100, true)); }
+  function png(c) {
+    return new Promise(function (ok, no) { var im = new Image(); im.onload = function () { var k = el('canvas', { width: im.width * 2, height: im.height * 2 }); k.getContext('2d').drawImage(im, 0, 0, k.width, k.height); k.toBlob(ok, 'image/png'); }; im.onerror = no; im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgText(c)); });
+  }
+  function csv(c) {
+    var t = c.t; function q(s) { s = String(s == null ? '' : s); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
+    function cell(j, i) { var v = t.data[j][i]; if (typeof v === 'number') return isPct(t.head[j]) && frac(t) === 100 ? (v * 100).toFixed(2) : v; v = clean(v == null ? '' : v); return /^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(v) ? v.replace(/,/g, '') : v; }
+    return [t.head.map(q).join(',')].concat(c.names.map(function (_, i) { return t.head.map(function (_, j) { return q(cell(j, i)); }).join(','); })).join('\r\n') + '\r\n';
+  }
+
+  // ---- the panel
+  var comps = el('div', { class: 'comps', role: 'group', 'aria-label': 'Statistics' }), root = el('div', { id: 'atgcStats' }, comps), now = 0;
+  S.cards.forEach(function (c, k) {
+    c.leadText = fill(c.lead, c);
+    c.card = el('button', { type: 'button' }, el('span', { class: 'nm', text: c.name }), el('span', { class: 'big', text: fill(c.big || '{avg}', c) }), el('span', { class: 'sml', text: fill(c.small, c) }));
+    c.card.onclick = function () { show(k); }; comps.append(c.card);
+    c.plot = el('div', { class: 'plot' }); c.order = el('select', {}, el('option', { value: 'sample', text: 'as in the experiment' }), el('option', { value: 'low', text: 'lowest first' })); c.order.onchange = function () { draw(c); };
+    var bar = el('div', { class: 'bar' }), no = (c.t.caption || S.caption || '').match(/^Table \d+/);
+    if (c.parts) { c.unit = el('select', {}, el('option', { value: 'p', text: '% of reads' }), el('option', { value: 'n', text: 'number of reads' })); c.unit.onchange = function () { draw(c); }; bar.append(el('label', {}, 'Show ', c.unit)); }
+    var b1 = el('button', { type: 'button', text: 'Save plot (SVG)' }), b2 = el('button', { type: 'button', text: 'PNG' }), b3 = el('button', { type: 'button', class: 'main', text: 'Download ' + (no ? no[0] : 'table') + ' (CSV)' });
+    b1.onclick = function () { save(new Blob([svgText(c)], { type: 'image/svg+xml' }), c.key + '.svg'); };
+    b2.onclick = function () { png(c).then(function (b) { save(b, c.key + '.png'); }); };
+    b3.onclick = function () { save(new Blob(['\ufeff' + csv(c)], { type: 'text/csv;charset=utf-8' }), (c.file || c.key + '_statistics') + '.csv'); };
+    bar.append(el('label', {}, 'Order ', c.order), el('span', { class: 'grp' }, b1, b2, b3));
+    c.view = el('div', { class: 'view' }, el('div', { class: 'hd', role: 'heading', 'aria-level': '2', text: c.title }), el('p', { class: 'lead', text: c.leadText }), el('div', { class: 'crd' }, bar, c.plot));
+    if (S.replaceSections) {   // explanations written as "• Term – text" stay, below the chart
+      var dl = el('dl'); [].forEach.call(c.t.node.closest('.section').querySelectorAll('p'), function (p) { var m = p.textContent.replace(/\s+/g, ' ').trim().match(/^•\s*(.+?)\s+–\s+(.+)$/); if (m) dl.append(el('dt', { text: m[1] }), el('dd', { text: m[2] })); });
+      if (dl.children.length) c.view.querySelector('.crd').append(dl);
+    }
+    root.append(c.view);
+  });
+  function show(k) { now = k; S.cards.forEach(function (c, j) { c.view.hidden = j !== k; c.card.setAttribute('aria-current', String(j === k)); }); draw(S.cards[k]); }
+
+  // ---- put it in the page
+  var used = S.cards.map(function (c) { return c.t; }).filter(function (t, i, a) { return a.indexOf(t) === i; }), caps = [], spot = S.replaceSections ? used[0].node.closest('.section') : used[0].node;
+  if (S.replaceFigure) { var im = [].find.call(document.querySelectorAll('.figure img'), function (m) { return (m.alt || '').indexOf(S.replaceFigure) === 0; }); if (im) { spot = im.closest('.figure'); var fc = spot.querySelector('.caption'); if (fc) caps.push(clean(fc.innerHTML)); } }
+  spot.before(root);
+  used.forEach(function (t) {
+    if (t.caption) caps.push(t.caption);
+    if (S.replaceSections) t.node.closest('.section').remove();
+    else { var p = root.previousElementSibling; if (!t.caption && p && p.tagName === 'P' && /^\s*Table \d+/.test(p.textContent)) { caps.push(clean(p.innerHTML)); p.remove(); [].forEach.call(root.querySelectorAll('.main'), function (b) { b.textContent = 'Download ' + caps[caps.length - 1].match(/^Table \d+/)[0] + ' (CSV)'; }); } t.node.remove(); }
+    if (t.script) t.script.remove();
+  });
+  if (S.replaceFigure && im) spot.remove();
+  caps.forEach(function (s) { var m = s.match(/^((?:Table|Fig(?:ure)?\.?) [\d.]+\d|(?:Table|Fig(?:ure)?\.?) \d+)[.:]?(\s.*)$/); root.append(el('p', { class: 'cap' }, m ? el('strong', { text: m[1] + '.' }) : '', m ? m[2].replace(/^\s*-/, '') : s)); });
+  show(0);
+  if (window.ResizeObserver) new ResizeObserver(function () { var c = S.cards[now], w = c.plot.clientWidth; if (w && Math.abs(w - c.w) > 1 && !root.dataset.print) draw(c); }).observe(root);
+  window.addEventListener('beforeprint', function () { root.dataset.print = 1; S.cards.forEach(function (c) { c.view.hidden = false; draw(c); }); });
+  window.addEventListener('afterprint', function () { delete root.dataset.print; show(now); });
+  root.api = { csv: function (k) { return csv(S.cards[k]); }, svg: function (k) { return svgText(S.cards[k]); }, png: function (k) { return png(S.cards[k]); } };
+}, true);   // capture: runs before the tables are drawn and the contents list is made
+</script>
 <style>
 /* ATGC analysis report - Option C: Workspace
    Grey contents panel and framed tables and figures; large text; made for interactive reports.
@@ -4645,6 +4870,8 @@ html:not(#_) {
   #atgcRes .a-genes .bar > .hd { cursor: pointer; }
   #atgcRes .a-genes:not(.open) :is(.scroll, .more) { display: none; }
   #atgcRes .a-genes:not(.open) .bar { margin-bottom: 0; }
+  #atgcRes .comps button[aria-current=true] { background: color-mix(in srgb, var(--r-accent) 18%, #fff) !important; border-color: var(--r-accent) !important; box-shadow: inset 0 0 0 1px var(--r-accent) !important; color: var(--r-ink) !important; }
+  #atgcRes .comps button[aria-current=true] * { color: inherit; }
 
   /* ---------- interactive panels, scaled ---------- */
   :is(#atgcRes,#atgcShared) { font-size: 19.5px; }
@@ -4734,7 +4961,405 @@ html:not(#_) {
   :is(#atgcRes, #atgcShared) :is(.note, .lead) { max-width: none; }
   @media print { body { font-size: 13pt; } }
 }
+
+html:not(#_) {
+  /* ---------- statistics panel, same look and sizes as the RNA-seq Results tab ---------- */
+  #atgcStats { background: var(--r-tint); border: 1px solid var(--r-line); border-radius: var(--r-radius); padding: 16px 18px 18px; margin: 18px 0 30px; font-size: 16px; line-height: 1.45; }
+  #atgcStats .comps { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin: 0 0 20px; }
+  #atgcStats .comps button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; background: #fff; border: 1px solid var(--r-ctl); border-radius: 8px; padding: 9px 14px; }
+  #atgcStats .comps button:hover { border-color: var(--r-accent); }
+  #atgcStats .comps button[aria-current=true] { background: color-mix(in srgb, var(--r-accent) 18%, #fff); border-color: var(--r-accent); box-shadow: inset 0 0 0 1px var(--r-accent); }
+  #atgcStats .comps button[aria-current=true] :is(.nm, .sml) { color: var(--r-ink); }
+  #atgcStats .comps button[aria-current=true] .nm { font-weight: 600; }
+  #atgcStats .comps span { display: block; }
+  #atgcStats .nm { font-size: 15px; }
+  #atgcStats .big { font-size: 23px; font-weight: 600; line-height: 1.3; color: var(--r-headink); }
+  #atgcStats .sml { font-size: 15px; color: var(--r-ink2); }
+  #atgcStats .hd { font-size: 27.5px; font-weight: 600; line-height: 1.25; color: var(--r-headink); }
+  #atgcStats .lead { font-size: 19.5px; line-height: 1.4; margin: 4px 0 16px; max-width: none; }
+  #atgcStats .crd { background: #fff; border: 1px solid var(--r-line); border-radius: var(--r-radius); padding: 16px; }
+  #atgcStats .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin: 0 0 12px; }
+  #atgcStats .bar label { font-size: 16px; font-weight: 400; margin: 0; }
+  #atgcStats .bar select { font-size: 16px; }
+  #atgcStats .bar button { font-size: 14.5px; }
+  #atgcStats .bar .main { border-color: var(--r-accent); color: var(--r-accent); font-weight: 600; }
+  #atgcStats .grp { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+  #atgcStats button:focus-visible { outline: 2px solid var(--r-accent); outline-offset: 2px; }
+  #atgcStats dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 10px 0 0; padding-top: 14px; border-top: 1px solid var(--r-line); font-size: 15px; color: var(--r-ink2); }
+  #atgcStats dt { font-weight: 600; color: var(--r-ink); } #atgcStats dd { margin: 0; }
+  @media (max-width: 700px) { #atgcStats dl { grid-template-columns: 1fr; gap: 0; } #atgcStats dd { margin-bottom: 8px; } }
+  #atgcStats .plot { position: relative; }
+  #atgcStats .plot svg { display: block; max-width: 100%; height: auto; overflow: visible; }
+  #atgcStats .plot svg:focus { outline: none; } #atgcStats .plot svg:focus-visible { outline: 2px solid var(--r-accent); outline-offset: 3px; }
+  #atgcStats .tip { position: absolute; z-index: 20; pointer-events: none; width: max-content; max-width: 420px; background: #fff; border: 1px solid var(--r-ctl); border-radius: 6px; padding: 8px 12px; font-size: 14px; line-height: 1.45; color: var(--r-ink2); }
+  #atgcStats .tip :is(b, .tn) { color: var(--r-ink); font-weight: 600; } #atgcStats .tip .tn { font-size: 15px; margin-bottom: 2px; }
+  #atgcStats [hidden] { display: none !important; }
+  #atgcStats .cap { font-size: 15px; line-height: 1.45; color: var(--r-ink2); max-width: none; margin: 12px 0 0; } #atgcStats .cap strong { color: var(--r-ink); }
+  @media print { #atgcStats :is(.comps, .bar) { display: none; } #atgcStats .view { break-inside: avoid; margin-bottom: 24px; } }
+}
 </style>
+<!-- ATGC variant panel -->
+<script>
+/* ATGC variant panel: turns the tables of the DNA-seq variant report into charts and an interactive results section,
+   in the style of the RNA-seq Results tab. It reads the numbers from the tables already in the page and needs no other library.
+   If a table or column is not found, that table stays as it was and the browser console says what is missing. */
+document.addEventListener('DOMContentLoaded', function () {
+  if (document.querySelector('.atgcV')) return;
+  var IMP = ['HIGH', 'MODERATE', 'LOW', 'MODIFIER'], ICOL = { HIGH: '#b3362b', MODERATE: '#e8a020', LOW: '#007a99', MODIFIER: '#98a3a9' }, ITXT = { HIGH: '#fff', MODERATE: '#20292e', LOW: '#fff', MODIFIER: '#20292e' };
+  var BLUE = '#007a99', AMBER = '#e8a020', INK = '#20292e', INK2 = '#5b676e', LINE = '#e1e6e8', FONT = 'Segoe UI, Helvetica Neue, Arial, sans-serif', NS = 'http://www.w3.org/2000/svg';
+  // chromosome lengths, S. cerevisiae S288C R64. Another genome: set window.ATGC_CHROM = { chr1: length, ... } before this script
+  var CHR = window.ATGC_CHROM || { chrI: 230218, chrII: 813184, chrIII: 316620, chrIV: 1531933, chrV: 576874, chrVI: 270161, chrVII: 1090940, chrVIII: 562643, chrIX: 439888, chrX: 745751, chrXI: 666816, chrXII: 1078177, chrXIII: 924431, chrXIV: 784333, chrXV: 1091291, chrXVI: 948066 };
+  var EFF = { missense_variant: 'amino-acid change', frameshift_variant: 'frameshift', stop_gained: 'premature stop codon', synonymous_variant: 'synonymous change', upstream_gene_variant: 'upstream of the gene', downstream_gene_variant: 'downstream of the gene', intergenic_region: 'between genes' };
+  function el(t, a) { var e = document.createElement(t); Object.keys(a || {}).forEach(function (k) { if (k === 'text') e.textContent = a[k]; else if (k.slice(0, 2) === 'on') e[k] = a[k]; else e.setAttribute(k, a[k]); }); [].slice.call(arguments, 2).forEach(function add(c) { if (Array.isArray(c)) c.forEach(add); else if (c != null && c !== '') e.append(c); }); return e; }
+  function sv(t, a) { var e = document.createElementNS(NS, t); Object.keys(a || {}).forEach(function (k) { e.setAttribute(k, a[k]); }); [].slice.call(arguments, 2).forEach(function (c) { if (c != null) e.append(c); }); return e; }
+  function clean(s) { var t = document.createElement('template'); t.innerHTML = String(s == null ? '' : s); return t.content.textContent.replace(/\s+/g, ' ').trim(); }
+  function N(v) { return v.toLocaleString('en-US'); }
+  function pl(n, w) { return N(n) + ' ' + w + (n === 1 ? '' : 's'); }
+  var ctx = document.createElement('canvas').getContext('2d');
+  function tw(s, size, bold) { ctx.font = (bold ? '600 ' : '') + size + 'px ' + FONT; return ctx.measureText(s).width; }
+  function step(max, n) { var r = max / (n || 6), p = Math.pow(10, Math.floor(Math.log10(r))); return [1, 2, 2.5, 5, 10].map(function (k) { return k * p; }).find(function (s) { return s >= r - 1e-12; }); }
+
+  // ---- tables of the page
+  var pool = [];
+  [].forEach.call(document.querySelectorAll('.datatables.html-widget'), function (w) {
+    var s = document.querySelector('script[data-for="' + w.id + '"]'), x; try { x = JSON.parse(s.textContent).x; } catch (e) { return; }
+    if (!x || !x.container || !Array.isArray(x.data)) return;
+    var t = document.createElement('template'); t.innerHTML = x.container;
+    var head = [].map.call(t.content.querySelectorAll('thead tr:last-child th'), function (h) { return clean(h.innerHTML); }), data = x.data;
+    if (head[0] === '' && head.length === data.length) { head = head.slice(1); data = data.slice(1); }
+    pool.push({ node: w, script: s, head: head, data: data, caption: clean(x.caption) });
+  });
+  [].forEach.call(document.querySelectorAll('table'), function (t) {
+    if (t.closest('.html-widget, #atgcStats') || !t.tHead || !t.tBodies[0]) return;
+    var head = [].map.call(t.tHead.rows[t.tHead.rows.length - 1].cells, function (c) { return clean(c.innerHTML); }), rows = [].slice.call(t.tBodies[0].rows);
+    pool.push({ node: t, head: head, data: head.map(function (_, j) { return rows.map(function (r) { return r.cells[j] ? clean(r.cells[j].innerHTML) : ''; }); }), caption: t.caption ? clean(t.caption.innerHTML) : '' });
+  });
+  function find(what, cols) { var t = pool.find(function (t) { return cols.every(function (c) { return t.head.indexOf(c) >= 0; }); }); if (!t) console.warn('Variant panel: no table for ' + what + ' with the columns ' + cols.join(' | ')); return t; }
+  function col(t, c) { return t.data[t.head.indexOf(c)]; }
+  function nums(t, c) { return col(t, c).map(function (v) { return typeof v === 'number' ? v : parseFloat(String(v).replace(/,/g, '')); }); }
+  function gone(t) { t.node.remove(); if (t.script) t.script.remove(); }
+  function cap(s) { var m = s.match(/^(Table \d+)\.?(\s.*)$/); return el('p', { class: 'cap' }, m ? el('strong', { text: m[1] + '.' }) : '', m ? m[2] : s); }
+  function tno(t) { return (t.caption.match(/^Table \d+/) || ['table'])[0]; }
+
+  // ---- saving
+  function save(blob, name) { var a = el('a', { download: name }); a.href = URL.createObjectURL(blob); document.body.append(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000); }
+  function csvText(rows) { return '\ufeff' + rows.map(function (r) { return r.map(function (s) { s = String(s == null ? '' : s); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(','); }).join('\r\n') + '\r\n'; }
+  function saveCsv(rows, name) { save(new Blob([csvText(rows)], { type: 'text/csv;charset=utf-8' }), name + '.csv'); }
+  function tableRows(t, keep) { return [t.head].concat(t.data[0].map(function (_, i) { return i; }).filter(keep || function () { return true; }).map(function (i) { return t.data.map(function (c) { return c[i]; }); })); }
+  function titled(s, title) {   // white page with the title above the drawing
+    var W = +s.getAttribute('width'), H = +s.getAttribute('height'), o = sv('svg', { xmlns: NS, width: W, height: H + 44, viewBox: '0 0 ' + W + ' ' + (H + 44), 'font-family': FONT, fill: INK }, sv('rect', { width: W, height: H + 44, fill: '#fff' }), sv('text', { x: 10, y: 28, 'font-size': 19, 'font-weight': 600 }, title), sv('g', { transform: 'translate(0 44)' }));
+    [].slice.call(s.childNodes).forEach(function (c) { o.lastChild.append(c); }); return new XMLSerializer().serializeToString(o);
+  }
+  function png(text) { return new Promise(function (ok, no) { var im = new Image(); im.onload = function () { var k = el('canvas', { width: im.width * 2, height: im.height * 2 }); k.getContext('2d').drawImage(im, 0, 0, k.width, k.height); k.toBlob(ok, 'image/png'); }; im.onerror = no; im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(text); }); }
+  function saveBtns(get, name) { return [el('button', { type: 'button', text: 'Save plot (SVG)', onclick: function () { save(new Blob([get()], { type: 'image/svg+xml' }), name() + '.svg'); } }), el('button', { type: 'button', text: 'PNG', onclick: function () { png(get()).then(function (b) { save(b, name() + '.png'); }); } })]; }
+
+  // ---- tooltip: one per plot
+  function tipFor(plot) {
+    var tip = el('div', { class: 'tip', role: 'status', hidden: '' });
+    return function (rows, x, y) {
+      if (!rows) { tip.hidden = true; return; }
+      tip.replaceChildren(el('div', { class: 'tn', text: rows[0] })); rows.slice(1).forEach(function (r) { tip.append(el('div', {}, r[1] == null ? r[0] : [el('b', { text: r[0] }), ' ' + r[1]])); });
+      plot.append(tip); tip.hidden = false; var w = plot.clientWidth;
+      tip.style.left = Math.max(0, x + 16 + tip.offsetWidth > w ? x - tip.offsetWidth - 14 : x + 16) + 'px'; tip.style.top = (y + 14) + 'px';
+    };
+  }
+  function hover(s, plot, sel, rows, pick) {   // mouse, touch and keyboard for marks with data-i
+    var tip = tipFor(plot);
+    function at(g, e) { var b = plot.getBoundingClientRect(), r = g.getBoundingClientRect(); tip(rows(+g.dataset.i), e ? e.clientX - b.left : r.left + r.width / 2 - b.left, e ? e.clientY - b.top : r.bottom - b.top); }
+    s.addEventListener('pointermove', function (e) { var g = e.target.closest(sel); g ? at(g, e) : tip(); });
+    s.addEventListener('pointerleave', function () { tip(); });
+    s.addEventListener('focusin', function (e) { var g = e.target.closest(sel); if (g && g.matches(':focus-visible')) at(g); }); s.addEventListener('focusout', function () { tip(); });
+    if (pick) { s.addEventListener('click', function (e) { var g = e.target.closest(sel); if (g) pick(+g.dataset.i); }); s.addEventListener('keydown', function (e) { var g = e.target.closest(sel); if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(+g.dataset.i); } }); }
+  }
+  function legend(s, items, x, y, W) {   // returns the height used
+    var x0 = x; items.forEach(function (g) {
+      var w = tw(g[0], 14) + 40; if (x + w > W && x > x0) { x = x0; y += 22; }
+      s.append(g[2] === 'dia' ? sv('path', { d: 'M' + (x + 6) + ' ' + (y - 12) + 'l6 6l-6 6l-6 -6z', fill: g[1] }) : g[2] === 'dot' ? sv('circle', { cx: x + 6, cy: y - 6, r: 5.5, fill: g[1] }) : sv('rect', { x: x, y: y - 11, width: 11, height: 11, rx: 2, fill: g[1] }), sv('text', { x: x + 18, y: y, 'font-size': 14 }, g[0])); x += w;
+    }); return y;
+  }
+  /* bars: names, parts [{name, v, col}], digits, axis, focus (index of the row to mark), notes (text after the bar) */
+  function bars(o, W) {
+    var n = o.names.length, rh = 30, bh = 20, fs = 14, lab = Math.min(Math.max.apply(null, o.names.map(function (s) { return tw(s, 15, true); })), W * .42), L = Math.ceil(lab) + 12, R = o.notes ? 120 : 44;
+    var tot = o.names.map(function (_, i) { return o.parts.reduce(function (a, p) { return a + (p.v[i] || 0); }, 0); }), max = Math.max.apply(null, tot.concat(1e-9)), T = 8, s = sv('svg', { 'font-family': FONT, fill: INK });
+    if (o.parts.length > 1) T = legend(s, o.parts.map(function (p) { return [p.name, p.col]; }), L, 16, W) + 14;
+    var B = T + n * rh, H = B + 54, st = step(max, 5), x = function (v) { return L + v / max * (W - L - R); }; if (o.whole) st = st <= 1 ? 1 : st === 2.5 ? 2 : st;
+    for (var v = 0; v <= max * 1.0001; v += st) s.append(sv('line', { x1: x(v), x2: x(v), y1: T, y2: B, stroke: v ? LINE : '#ccd4d7' }), sv('text', { x: x(v), y: B + 19, 'font-size': 14, 'text-anchor': 'middle', fill: INK2 }, N(+v.toFixed(6))));
+    s.append(sv('text', { x: (L + W - R) / 2, y: B + 45, 'font-size': 15, 'text-anchor': 'middle' }, o.axis));
+    o.names.forEach(function (nm, i) {
+      var y = T + i * rh, my = y + rh / 2, g = sv('g', { 'data-i': i, class: 'row' }), f = o.focus === i, at = 0;
+      g.append(sv('rect', { x: 0, y: y + 1, width: W, height: rh - 2, rx: 4, class: 'back', fill: f ? '#d4e4e6' : '#fff', 'fill-opacity': f ? 1 : 0 }));
+      var t = nm; while (t.length > 4 && tw(t, 15, true) > lab + 1) t = t.slice(0, -2) + '\u2026'; g.append(sv('text', { x: L - 10, y: my + 5, 'font-size': 15, 'text-anchor': 'end', 'font-weight': f ? 600 : 400 }, t));
+      o.parts.forEach(function (p) {
+        var q = p.v[i]; if (!(q > 0)) return; var a = x(at) + (at ? 1 : 0), b = x(at + q) - 1; at += q; g.append(sv('rect', { x: a, y: my - bh / 2, width: Math.max(b - a, 1), height: bh, rx: 2, fill: p.col }));
+        var tx = q.toFixed(o.digits || 0); if (o.parts.length > 1 && b - a > tw(N(+tx), fs, true) + 8) g.append(sv('text', { x: (a + b) / 2, y: my + 5, 'font-size': fs, 'font-weight': 600, 'text-anchor': 'middle', fill: p.txt || (p.col === AMBER ? INK : '#fff') }, N(+tx)));
+      });
+      var end = isFinite(tot[i]) ? tot[i].toLocaleString('en-US', { minimumFractionDigits: o.digits || 0, maximumFractionDigits: o.digits || 0 }) : 'not available';
+      var e = sv('text', { x: x(tot[i]) + 6, y: my + 5, 'font-size': fs, 'font-weight': 600 }, end); g.append(e); if (o.notes && o.notes[i]) g.append(sv('text', { x: x(tot[i]) + 14 + tw(end, fs, true), y: my + 5, 'font-size': 13, fill: INK2 }, o.notes[i]));
+      s.append(g);
+    });
+    s.setAttribute('width', W); s.setAttribute('height', H); s.setAttribute('viewBox', '0 0 ' + W + ' ' + H); return s;
+  }
+
+  // ---- cards with one chart each (sections 3 and 4)
+  function panel(id, label, cards, t) {
+    var comps = el('div', { class: 'comps', role: 'group', 'aria-label': label }), root = el('div', { id: id, class: 'atgcV' }, comps), now = 0;
+    cards.forEach(function (c, k) {
+      c.btn = el('button', { type: 'button', onclick: function () { show(k); } }, el('span', { class: 'nm', text: c.name }), el('span', { class: 'big', text: c.big }), el('span', { class: 'sml', text: c.small })); comps.append(c.btn);
+      c.plot = el('div', { class: 'plot' });
+      c.view = el('div', { class: 'view' }, el('div', { class: 'hd', role: 'heading', 'aria-level': '3', text: c.title }), el('p', { class: 'lead', text: c.lead }), el('div', { class: 'crd' },
+        el('div', { class: 'bar' }, el('span', { class: 'grp' }, saveBtns(function () { return titled(bars(c.o, 1100), c.title); }, function () { return c.file; }), t ? el('button', { type: 'button', class: 'main', text: 'Download ' + tno(t) + ' (CSV)', onclick: function () { saveCsv(tableRows(t), c.csv); } }) : '')), c.plot, c.note ? el('p', { class: 'note', text: c.note }) : ''));
+      root.append(c.view);
+    });
+    function draw(c) { c.w = Math.max(320, c.plot.clientWidth || 900); var s = bars(c.o, c.w); s.setAttribute('role', 'img'); s.setAttribute('aria-label', c.title + '. ' + c.lead); [].forEach.call(s.querySelectorAll('.row'), function (g) { g.setAttribute('tabindex', '0'); }); c.plot.replaceChildren(s); hover(s, c.plot, '.row', c.tip); }
+    function show(k) { now = k; cards.forEach(function (c, j) { c.view.hidden = j !== k; c.btn.setAttribute('aria-current', String(j === k)); }); draw(cards[k]); }
+    if (t) root.append(cap(t.caption));
+    root.start = function () { show(0); new ResizeObserver(function () { var c = cards[now]; if (c.plot.clientWidth && Math.abs(c.plot.clientWidth - c.w) > 1 && !root.dataset.print) draw(c); }).observe(root); };
+    window.addEventListener('beforeprint', function () { root.dataset.print = 1; cards.forEach(function (c) { c.view.hidden = false; draw(c); }); }); window.addEventListener('afterprint', function () { delete root.dataset.print; show(now); });
+    return root;
+  }
+  function range(v, d) { var f = function (x) { return x.toLocaleString('en-US', { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 }); }; return [f(Math.min.apply(null, v)), f(Math.max.apply(null, v)), f(v.reduce(function (a, b) { return a + b; }, 0) / v.length)]; }
+
+  // ---- section 3: calls before filtering
+  var HET = 'Heterozygous calls (masked)', tc = find('the unfiltered calls', ['Sample', 'Total', 'SNV', 'Indel', 'Ts/Tv', 'Multiallelic', HET]);
+  if (tc) (function () {
+    var names = col(tc, 'Sample').map(clean), T = nums(tc, 'Total'), ts = nums(tc, 'Ts/Tv'), hz = nums(tc, HET), ma = nums(tc, 'Multiallelic'), a = range(T), b = range(ts, 2), c = range(hz), d = range(ma);
+    var tip = function (i) { return [names[i]].concat(tc.head.map(function (h, j) { return h === 'Sample' ? null : [typeof tc.data[j][i] === 'number' ? N(tc.data[j][i]) : clean(tc.data[j][i]), h]; }).filter(Boolean)); };
+    var one = function (v, axis, digits) { return { names: names, parts: [{ name: axis, v: v, col: BLUE }], axis: axis, digits: digits }; }, p = panel('atgcCalls', 'Variant calls before filtering', [
+      { name: 'Variants called', big: a[2], small: 'per sample on average', title: 'Variants per sample before filtering', lead: a[0] + ' to ' + a[1] + ' positions per sample differ from the reference genome.', o: { names: names, parts: [{ name: 'SNV', v: nums(tc, 'SNV'), col: BLUE }, { name: 'Indel', v: nums(tc, 'Indel'), col: AMBER }], axis: 'Variants', whole: true }, file: 'variants_before_filtering' },
+      { name: 'Ts/Tv ratio', big: b[2], small: 'on average', title: 'Transition/transversion ratio per sample', lead: 'The ratio is ' + b[0] + ' to ' + b[1] + ', depending on the sample.', o: one(ts, 'Ts/Tv ratio', 2), file: 'ts_tv_ratio' },
+      { name: 'Heterozygous calls', big: c[2], small: 'per sample on average, masked', title: 'Heterozygous calls per sample', lead: c[0] + ' to ' + c[1] + ' calls per sample look heterozygous. They are masked in the filtering step.', o: one(hz, 'Heterozygous calls'), file: 'heterozygous_calls' },
+      { name: 'Multiallelic sites', big: d[2], small: 'per sample on average', title: 'Multiallelic sites per sample', lead: d[0] + ' to ' + d[1] + ' sites per sample have more than one alternative allele.', o: one(ma, 'Multiallelic sites'), file: 'multiallelic_sites' }
+    ].map(function (x) { x.tip = tip; x.csv = 'variant_calls_unfiltered'; return x; }), tc);
+    tc.node.before(p); gone(tc); p.start();
+  })();
+
+  // ---- section 4: filtering
+  var tf = find('the counts before and after filtering', ['Sample', 'Total (unfiltered)', 'Total (new)', 'SNV (new)', 'Indel (new)']);
+  if (tf) (function () {
+    var cards = [], sec = tf.node.closest('.section'), p0 = [].find.call(sec.querySelectorAll('p'), function (p) { return /Sites remaining after each step:/.test(p.textContent); }), steps = [];
+    if (p0) { p0.textContent.replace(/\s+/g, ' ').split('Sites remaining after each step:')[1].replace(/\.\s*$/, '').split(';').forEach(function (s) { var m = s.trim().match(/^(.*):\s*([\d,]+)$/); if (m) steps.push([m[1], +m[2].replace(/,/g, '')]); }); }
+    if (steps.length > 1) {
+      var v = steps.map(function (s) { return s[1]; }), last = v[v.length - 1], lost = v.map(function (q, i) { return i ? v[i - 1] - q : 0; });
+      cards.push({ name: 'Filtering steps', big: N(v[0]) + ' \u2192 ' + N(last), small: 'sites before and after filtering', title: 'Sites remaining after each filtering step', lead: 'Of ' + N(v[0]) + ' sites, ' + N(last) + ' remain as new mutations.', o: { names: steps.map(function (s) { return s[0]; }), parts: [{ name: 'Sites', v: v, col: BLUE }], axis: 'Sites remaining', notes: lost.map(function (q) { return q ? '\u2212' + N(q) : ''; }), whole: true }, file: 'filtering_steps', note: 'The number after the minus sign is how many sites the step removed.', tip: function (i) { return [steps[i][0], [N(v[i]), 'sites remain'], i ? [N(lost[i]), 'removed in this step'] : ['Start of the filtering']]; } });
+      p0.innerHTML = p0.innerHTML.replace(/\s*Sites remaining after each step:[\s\S]*$/, '');
+    }
+    var all = col(tf, 'Sample').map(clean), ok = all.map(function (_, i) { return i; }).filter(function (i) { return isFinite(nums(tf, 'Total (new)')[i]); }), pick = function (c) { var q = nums(tf, c); return ok.map(function (i) { return q[i]; }); }, r = range(pick('Total (new)'));
+    cards.push({ name: 'New mutations', big: r[0] + ' to ' + r[1], small: 'per evolved clone', title: 'New mutations per evolved clone', lead: 'After filtering, each evolved clone carries ' + r[0] + ' to ' + r[1] + ' new mutations.', o: { names: ok.map(function (i) { return all[i]; }), parts: [{ name: 'SNV', v: pick('SNV (new)'), col: BLUE }, { name: 'Indel', v: pick('Indel (new)'), col: AMBER }], axis: 'New mutations', whole: true }, file: 'new_mutations_per_clone', tip: function (k) { var i = ok[k]; return [all[i]].concat(tf.head.map(function (h, j) { return h === 'Sample' ? null : [clean(tf.data[j][i]), h]; }).filter(Boolean)); } });
+    cards.forEach(function (c) { c.csv = 'variant_counts_before_and_after_filtering'; });
+    var p = panel('atgcFilter', 'Filtering', cards, tf); tf.node.before(p); gone(tf); p.start();
+  })();
+
+  // ---- section 5: results
+  var tv = find('the list of new mutations', ['Isolates', 'Chrom', 'Position', 'Ref', 'Alt', 'Type', 'Gene', 'Systematic ID', 'Effect', 'Impact', 'Protein change', 'Allele fraction', 'Depth']), ti = tv && find('the mutations per clone', ['Clone', 'Group'].concat(IMP));
+  if (!tv || !ti) return;
+  var C = col(ti, 'Clone').map(clean), G = col(ti, 'Group').map(clean), V = col(tv, 'Position').map(function (_, i) {
+    var g = function (c) { return clean(col(tv, c)[i]); }, v = { i: i, on: g('Isolates').split(/\s*,\s*/), chr: g('Chrom'), pos: nums(tv, 'Position')[i], ref: g('Ref'), alt: g('Alt'), type: g('Type'), gene: g('Gene'), id: g('Systematic ID'), eff: g('Effect'), imp: g('Impact'), prot: g('Protein change'), af: nums(tv, 'Allele fraction')[i], dp: nums(tv, 'Depth')[i] };
+    v.aa = v.imp === 'HIGH' || v.imp === 'MODERATE'; v.snv = v.type === 'SNV'; return v;
+  });
+  var S = { c: -1, imp: new Set(IMP), type: '', v: null, tab: 'map', sort: ['pos', 1], q: '' }, root = el('div', { id: 'atgcVar', class: 'atgcV' }), $ = {};
+  function inClone(v, c) { return c < 0 || v.on.indexOf(C[c]) >= 0; }
+  function pass(v) { return S.imp.has(v.imp) && (!S.type || (S.type === 'SNV') === v.snv); }
+  function shown() { return V.filter(function (v) { return pass(v) && inClone(v, S.c); }); }
+  function eff(v) { return EFF[v.eff] || v.eff.replace(/_/g, ' '); }
+  function where(v) { return v.chr + ':' + N(v.pos); }
+  function vtip(i) { var v = V[i]; return [v.gene + (v.prot ? ' ' + v.prot : ''), [v.imp, eff(v)], [where(v), v.ref + ' \u2192 ' + v.alt], [v.on.length === C.length ? 'all ' + C.length + ' clones' : v.on.join(', '), ''], [v.af.toFixed(2), 'allele fraction, depth ' + v.dp + '\u00d7']]; }
+  function mark(v, x, y, r, on) { var a = { fill: ICOL[v.imp], stroke: v === S.v ? INK : '#fff', 'stroke-width': v === S.v ? 2.5 : 1.5, 'data-i': v.i, class: 'mk', tabindex: 0, role: 'button', 'aria-label': v.gene + ' ' + (v.prot || eff(v)) + ', ' + where(v) }; if (v === S.v) r += 2; if (v.snv) { a.cx = x; a.cy = y; a.r = r; return sv('circle', a); } r *= 1.3; a.d = 'M' + x + ' ' + (y - r) + 'l' + r + ' ' + r + 'l' + -r + ' ' + r + 'l' + -r + ' ' + -r + 'z'; return sv('path', a); }
+  function ileg(pts) { return IMP.filter(function (k) { return S.imp.has(k); }).map(function (k) { return [k, ICOL[k]]; }).concat(pts ? [['SNV', INK2, 'dot'], ['Indel', INK2, 'dia']] : []); }
+  function size(s, W, H) { s.setAttribute('width', W); s.setAttribute('height', H); s.setAttribute('viewBox', '0 0 ' + W + ' ' + H); return s; }
+
+  var TABS = {
+    map: { name: 'Genome map', file: 'genome_map', title: function () { return 'Position of the new mutations in the genome'; }, note: 'Each bar is a chromosome and each mark a mutation. Named genes with a protein-changing mutation are labelled. Click a mark to open the mutation in the side panel.',
+      fig: function (W) {
+        var s = sv('svg', { 'font-family': FONT, fill: INK }), names = Object.keys(CHR); V.forEach(function (v) { if (names.indexOf(v.chr) < 0) names.push(v.chr); });
+        var len = names.map(function (c) { return CHR[c] || Math.max.apply(null, V.filter(function (v) { return v.chr === c; }).map(function (v) { return v.pos; })); }), max = Math.max.apply(null, len), L = Math.ceil(Math.max.apply(null, names.map(function (n) { return tw(n, 14); }))) + 14, R = 26, T = legend(s, ileg(true), L, 16, W) + 10, rh = 37, x = function (p) { return L + p / max * (W - L - R); }, B = T + names.length * rh + 6, st = step(max, 5);
+        for (var q = 0; q <= max; q += st) s.append(sv('line', { x1: x(q), x2: x(q), y1: T, y2: B, stroke: LINE }), sv('text', { x: x(q), y: B + 18, 'font-size': 14, 'text-anchor': 'middle', fill: INK2 }, String(+(q / 1e6).toFixed(2))));
+        s.append(sv('text', { x: (L + W - R) / 2, y: B + 42, 'font-size': 15, 'text-anchor': 'middle' }, 'Position, million bases'));
+        var top = null;
+        names.forEach(function (c, k) {
+          var y = T + k * rh + 25; s.append(sv('text', { x: L - 10, y: y + 5, 'font-size': 14, 'text-anchor': 'end' }, c), sv('rect', { x: x(0), y: y - 4, width: x(len[k]) - x(0), height: 8, rx: 4, fill: '#dbe2e5' }));
+          var here = V.filter(function (v) { return v.chr === c && pass(v); }).sort(function (a, b) { return a.pos - b.pos; }), px = -99, side = 1;
+          here.filter(function (v) { return !inClone(v, S.c); }).forEach(function (v) { s.append(sv('circle', { cx: x(v.pos), cy: y, r: 3, fill: '#aab4b9' })); });
+          var on = here.filter(function (v) { return inClone(v, S.c); }), free = -99, lastG = '';
+          on.forEach(function (v) { var X = x(v.pos), Y = y; if (X - px < 11) { Y = y + 6 * side; side = -side; } else side = 1; px = X; var m = mark(v, X, Y, 6); s.append(m); if (v === S.v) top = m; });
+          on.filter(function (v) { return v.aa && v.gene !== v.id; }).forEach(function (v) { var w = tw(v.gene, 13, true), X = Math.min(Math.max(x(v.pos) - w / 2, L), W - w - 2); if (v.gene === lastG || X < free) return; lastG = v.gene; free = X + w + 6; s.append(sv('text', { x: X, y: y - 12, 'font-size': 13, 'font-weight': 600, 'font-style': 'italic', stroke: '#fff', 'stroke-width': 3, 'paint-order': 'stroke' }, v.gene)); });
+        });
+        if (top) s.append(top); return size(s, W, B + 52);
+      } },
+    genes: { name: 'Genes hit', file: 'genes_hit', title: function () { return 'Genes hit in each clone'; }, note: 'Genes hit in the most clones come first. Click a cell to open the mutation in the side panel.',
+      fig: function (W) {
+        var s = sv('svg', { 'font-family': FONT, fill: INK }), R = {}, all = $.gsel.value === 'all'; V.filter(function (v) { return pass(v) && (all || v.aa); }).forEach(function (v) { (R[v.gene] = R[v.gene] || { g: v.gene, v: [], on: new Set() }).v.push(v); v.on.forEach(function (c) { R[v.gene].on.add(c); }); });
+        var rows = Object.keys(R).map(function (k) { return R[k]; }).filter(function (r) { return S.c < 0 || r.on.has(C[S.c]); }).sort(function (a, b) { return b.on.size - a.on.size || (b.v[0].gene !== b.v[0].id) - (a.v[0].gene !== a.v[0].id) || C.indexOf([...a.on][0]) - C.indexOf([...b.on][0]) || (a.g < b.g ? -1 : 1); });
+        if (!rows.length) { s.append(sv('text', { x: 10, y: 30, 'font-size': 15, fill: INK2 }, 'No gene matches the selection.')); return size(s, W, 50); }
+        var L = Math.ceil(Math.max.apply(null, rows.map(function (r) { return tw(r.g, 14, true); }))) + 14, cw = (W - L - 2) / C.length, T = legend(s, ileg().filter(function (g) { return all || g[0] === 'HIGH' || g[0] === 'MODERATE'; }), L, 16, W) + 12, rh = 27;
+        G.forEach(function (g, i) { if (i && G[i - 1] === g) return; var n = 1; while (G[i + n] === g) n++; s.append(sv('text', { x: L + (i + n / 2) * cw, y: T + 14, 'font-size': 14, 'font-weight': 600, 'text-anchor': 'middle' }, g), sv('line', { x1: L + i * cw + 4, x2: L + (i + n) * cw - 4, y1: T + 21, y2: T + 21, stroke: '#ccd4d7' })); });
+        C.forEach(function (c, i) { if (i === S.c) s.append(sv('rect', { x: L + i * cw, y: T + 25, width: cw, height: 21 + rows.length * rh, rx: 4, fill: '#d4e4e6' })); s.append(sv('text', { x: L + (i + .5) * cw, y: T + 40, 'font-size': 14, 'text-anchor': 'middle', 'font-weight': i === S.c ? 600 : 400 }, c)); });
+        T += 46;
+        rows.forEach(function (r, k) {
+          var y = T + k * rh; s.append(sv('text', { x: L - 10, y: y + 18, 'font-size': 14, 'text-anchor': 'end', 'font-style': r.v[0].gene !== r.v[0].id ? 'italic' : 'normal', 'font-weight': r.v[0].gene !== r.v[0].id ? 600 : 400 }, r.g));
+          C.forEach(function (c, i) {
+            var vs = r.v.filter(function (v) { return v.on.indexOf(c) >= 0; }); if (!vs.length) { s.append(sv('rect', { x: L + i * cw + 1.5, y: y + 1.5, width: cw - 3, height: rh - 3, rx: 3, fill: '#eef1f3' })); return; }
+            vs.forEach(function (v, j) {
+              var w = (cw - 3) / vs.length, X = L + i * cw + 1.5 + j * w, t = v.prot.replace(/^p\./, ''), g = sv('g', { 'data-i': v.i, class: 'mk', tabindex: 0, role: 'button', 'aria-label': v.gene + ' ' + (v.prot || eff(v)) + ' in ' + c }, sv('rect', { x: X, y: y + 1.5, width: w - (j < vs.length - 1 ? 2 : 0), height: rh - 3, rx: 3, fill: ICOL[v.imp], stroke: v === S.v ? INK : 'none', 'stroke-width': 2.5 }));
+              if (t && tw(t, 12) < w - 4) g.append(sv('text', { x: X + w / 2, y: y + 18, 'font-size': 12, 'text-anchor': 'middle', fill: ITXT[v.imp] }, t)); s.append(g);
+            });
+          });
+        });
+        return size(s, W, T + rows.length * rh + 8);
+      } },
+    impact: { name: 'Impact per clone', file: 'impact_per_clone', title: function () { return 'New mutations per clone by predicted impact'; }, note: 'Click a clone to see only its mutations.',
+      fig: function (W) { return bars({ names: C, focus: S.c, whole: true, axis: 'New mutations', parts: IMP.filter(function (k) { return S.imp.has(k); }).map(function (k) { return { name: k, col: ICOL[k], txt: ITXT[k], v: C.map(function (c) { return V.filter(function (v) { return v.imp === k && pass(v) && v.on.indexOf(c) >= 0; }).length; }) }; }) }, W); } },
+    reads: { name: 'Read support', file: 'read_support', title: function () { return 'Read support of the new mutations'; }, note: 'Allele fraction: share of reads carrying the new allele; values near 1 are expected in a haploid clone. The vertical axis does not start at 0.',
+      fig: function (W) {
+        var s = sv('svg', { 'font-family': FONT, fill: INK }), L = 64, R = 20, T = legend(s, ileg(true), L, 16, W) + 16, H = 400, lo = Math.min(.9, Math.floor((Math.min.apply(null, V.map(function (v) { return v.af; })) - .005) * 20) / 20), mx = Math.max.apply(null, V.map(function (v) { return v.dp; })) * 1.05, st = step(mx, 5), x = function (d) { return L + d / mx * (W - L - R); }, y = function (a) { return T + (1 - a) / (1 - lo) * H; };
+        for (var q = 0; q <= mx; q += st) s.append(sv('line', { x1: x(q), x2: x(q), y1: T, y2: T + H, stroke: LINE }), sv('text', { x: x(q), y: T + H + 20, 'font-size': 14, 'text-anchor': 'middle', fill: INK2 }, N(q)));
+        var ys = 1 - lo > .3 ? .1 : .02; for (var a = 1; a >= lo - 1e-9; a -= ys) s.append(sv('line', { x1: L, x2: W - R, y1: y(a), y2: y(a), stroke: LINE }), sv('text', { x: L - 8, y: y(a) + 5, 'font-size': 14, 'text-anchor': 'end', fill: INK2 }, a.toFixed(2)));
+        s.append(sv('text', { x: (L + W - R) / 2, y: T + H + 46, 'font-size': 15, 'text-anchor': 'middle' }, 'Depth, reads at the position'), sv('text', { transform: 'translate(16 ' + (T + H / 2) + ') rotate(-90)', 'font-size': 15, 'text-anchor': 'middle' }, 'Allele fraction'));
+        var top; shown().forEach(function (v) { var m = mark(v, x(v.dp), y(v.af), 6); s.append(m); if (v === S.v) top = m; }); if (top) s.append(top); return size(s, W, T + H + 58);
+      } }
+  };
+
+  // header, cards, filters
+  $.comps = el('div', { class: 'comps clones', role: 'group', 'aria-label': 'Clones' });
+  var most = Math.max.apply(null, C.map(function (_, c) { return V.filter(function (v) { return inClone(v, c); }).length; }));
+  [-1].concat(C.map(function (_, i) { return i; })).forEach(function (c) {
+    var vs = V.filter(function (v) { return inClone(v, c); }), w = c < 0 ? 100 : vs.length / most * 100, b = el('span', { class: 'mini', style: 'width:' + w + '%' }); IMP.forEach(function (k) { var n = vs.filter(function (v) { return v.imp === k; }).length; if (n) b.append(el('i', { style: 'flex:' + n + ';background:' + ICOL[k] })); });
+    $.comps.append(el('button', { type: 'button', 'data-c': c, title: IMP.map(function (k) { return vs.filter(function (v) { return v.imp === k; }).length + ' ' + k; }).join(', '), onclick: function () { S.c = c; var l = shown(); if (!S.v || l.indexOf(S.v) < 0) S.v = first(l); draw(); } }, el('span', { class: 'nm', text: c < 0 ? 'All clones' : C[c] + ', ' + G[c].toLowerCase() }), b, el('span', { class: 'two' }, el('span', { text: pl(vs.length, 'mutation') }), el('span', { text: vs.filter(function (v) { return v.aa; }).length + ' protein-changing' }))));
+  });
+  function first(l) { return l.slice().sort(function (a, b) { return b.aa - a.aa || (b.gene !== b.id) - (a.gene !== a.id) || (b.aa ? b.on.length - a.on.length : 0); })[0] || null; }
+  $.title = el('div', { class: 'hd', role: 'heading', 'aria-level': '3' }); $.lead = el('p', { class: 'lead', role: 'status' });
+  $.full = el('button', { type: 'button', text: 'Full screen', onclick: function () { full(!root.classList.contains('full')); } });
+  function full(on) { root.classList.toggle('full', on); document.documentElement.style.overflow = on ? 'hidden' : ''; $.full.textContent = on ? 'Exit full screen (Esc)' : 'Full screen'; }
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && root.classList.contains('full')) full(false); });
+  $.checks = IMP.map(function (k) { return el('input', { type: 'checkbox', checked: '', onchange: function () { this.checked ? S.imp.add(k) : S.imp.delete(k); refilter(); } }); });
+  $.type = el('select', { onchange: function () { S.type = this.value; refilter(); } }, el('option', { value: '', text: 'SNVs and indels' }), el('option', { value: 'SNV', text: 'SNVs only' }), el('option', { value: 'I', text: 'indels only' }));
+  $.n = el('span', { class: 'mut' });
+  function refilter() { var l = shown(); if (!S.v || l.indexOf(S.v) < 0) S.v = first(l); draw(); }
+  var strip = el('div', { class: 'bar cut' }, el('strong', { text: 'Predicted impact' }), IMP.map(function (k, i) { return el('label', {}, $.checks[i], el('i', { class: 'sw', style: 'background:' + ICOL[k] }), k); }), el('label', {}, 'Type ', $.type), $.n, el('button', { type: 'button', text: 'Reset', onclick: function () { S.imp = new Set(IMP); S.type = ''; $.type.value = ''; $.checks.forEach(function (c) { c.checked = true; }); refilter(); } }));
+
+  // chart box
+  $.tabs = el('div', { class: 'tabs', role: 'tablist' }); Object.keys(TABS).forEach(function (k) { $.tabs.append(el('button', { type: 'button', role: 'tab', 'data-t': k, text: TABS[k].name, onclick: function () { S.tab = k; draw(); } })); });
+  $.tabs.addEventListener('keydown', function (e) { var d = { ArrowRight: 1, ArrowLeft: -1 }[e.key], b = [].slice.call($.tabs.children), i = b.indexOf(document.activeElement); if (!d || i < 0) return; var n = b[(i + d + b.length) % b.length]; n.click(); n.focus(); });
+  $.gsel = el('select', { onchange: function () { plot(); } }, el('option', { value: 'aa', text: 'protein-changing (HIGH, MODERATE)' }), el('option', { value: 'all', text: 'all impacts' })); $.gl = el('label', {}, 'Mutations ', $.gsel);
+  $.t5 = el('button', { type: 'button', class: 'main', text: 'Download ' + tno(ti) + ' (CSV)', onclick: function () { saveCsv(tableRows(ti), 'new_mutations_by_impact'); } });
+  function figTitle() { return TABS[S.tab].title() + (S.c >= 0 && S.tab !== 'impact' ? ', ' + C[S.c] : ''); }
+  $.plot = el('div', { class: 'plot', role: 'tabpanel' }); $.note = el('p', { class: 'note' }); $.w = 0;
+  var chart = el('div', { class: 'crd a-tabs' }, el('div', { class: 'hd hd2', role: 'heading', 'aria-level': '4', text: 'Chart' }), $.tabs, el('div', { class: 'bar' }, $.gl, el('span', { class: 'grp' }, saveBtns(function () { return titled(TABS[S.tab].fig(1100), figTitle()); }, function () { return TABS[S.tab].file + (S.c >= 0 ? '_' + C[S.c] : ''); }), $.t5)), $.plot, $.note);
+  function plot() {
+    var t = TABS[S.tab], f = document.activeElement, fi = f && $.plot.contains(f) ? f.closest('[data-i]') : null; $.w = Math.max(320, $.plot.clientWidth || 640); var s = t.fig($.w); s.setAttribute('role', 'group'); s.setAttribute('aria-label', figTitle()); $.plot.replaceChildren(s); $.note.textContent = t.note + (S.tab === 'map' && S.c >= 0 ? ' Small grey dots are mutations of the other clones.' : ''); $.gl.hidden = S.tab !== 'genes'; $.t5.hidden = S.tab !== 'impact';
+    [].forEach.call($.tabs.children, function (b) { var on = b.dataset.t === S.tab; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; });
+    if (S.tab === 'impact') { [].forEach.call(s.querySelectorAll('.row'), function (g) { g.setAttribute('tabindex', 0); g.setAttribute('role', 'button'); g.setAttribute('aria-label', C[g.dataset.i]); g.style.cursor = 'pointer'; }); hover(s, $.plot, '.row', function (i) { return [C[i] + ', ' + G[i].toLowerCase()].concat(IMP.map(function (k) { return [String(V.filter(function (v) { return v.imp === k && pass(v) && inClone(v, i); }).length), k]; })); }, function (i) { $.comps.querySelector('[data-c="' + i + '"]').click(); }); }
+    else hover(s, $.plot, '.mk', vtip, function (i) { S.v = V[i]; draw(); });
+    if (fi) { var again = s.querySelector('[data-i="' + fi.dataset.i + '"][tabindex]'); if (again) again.focus({ preventScroll: true }); }
+  }
+
+  // side panel: the selected mutation
+  $.insp = el('aside', { class: 'crd insp', 'aria-live': 'polite' });
+  function side() {
+    var v = S.v; if (!v) { $.insp.replaceChildren(el('p', { class: 'mut', text: 'No mutation matches the selection.' })); return; }
+    var kv = function (a, b) { return b === '' ? null : el('tr', {}, el('td', { class: 'mut', text: a }), el('td', {}, b)); }, more = V.filter(function (u) { return u !== v && u.id === v.id; });
+    $.insp.replaceChildren.apply($.insp, [el('div', { class: 'hd hd2', text: v.gene }), v.id !== v.gene ? el('div', { class: 'mut sml', text: v.id }) : '', el('p', { class: 'call' }, el('i', { class: 'sw', style: 'background:' + ICOL[v.imp] }), v.imp + ' impact: ' + eff(v)),
+      el('table', { class: 'kv' }, el('tbody', {}, kv('Protein change', v.prot), kv('Position', where(v)), kv('DNA change', v.ref + ' \u2192 ' + v.alt), kv('Type', v.type), kv('Effect (SnpEff)', v.eff.replace(/_/g, ' ')), kv('Allele fraction', v.af.toFixed(2)), kv('Depth', v.dp + '\u00d7'))),
+      el('div', { class: 'hd hd3', text: 'In ' + v.on.length + ' of ' + C.length + ' clones' }), el('table', { class: 'on' }, el('tbody', {}, C.map(function (c, i) { var y = v.on.indexOf(c) >= 0; return el('tr', { class: y ? 'yes' : '' }, el('td', { text: c }), el('td', { text: G[i] }), el('td', { text: y ? 'mutated' : '\u2013' })); }))),
+      more.length ? el('div', { class: 'hd hd3', text: 'Other new mutations in this gene' }) : '', more.length ? el('div', { class: 'chips' }, more.map(function (u) { return el('button', { type: 'button', text: (u.prot || eff(u)) + ', ' + u.on.join(', '), onclick: function () { S.v = u; if (!inClone(u, S.c)) S.c = -1; draw(); } }); })) : '']);
+  }
+
+  // list of mutations
+  var COLS = [['gene', 'Gene'], ['on', 'Clones'], ['pos', 'Position'], ['ref', 'Change'], ['eff', 'Effect'], ['imp', 'Impact'], ['prot', 'Protein change'], ['af', 'Allele fraction', 1], ['dp', 'Depth', 1]], order = Object.keys(CHR);
+  var KEY = { pos: function (v) { return (order.indexOf(v.chr) + 1 || 99) * 1e10 + v.pos; }, imp: function (v) { return IMP.indexOf(v.imp); }, on: function (v) { return v.on.length * 100 + C.indexOf(v.on[0]); } };
+  $.q = el('input', { type: 'search', placeholder: 'Search gene, clone, effect', 'aria-label': 'Search mutations', oninput: function () { S.q = this.value.trim().toLowerCase(); open(true); table(); } }); $.tn = el('span', { class: 'mut', role: 'status' }); $.table = el('table', {}); $.scroll = el('div', { class: 'scroll', id: 'v-scroll', tabindex: '0', role: 'region', 'aria-label': 'List of mutations' }, $.table);
+  $.tog = el('button', { type: 'button', class: 'tog', 'aria-controls': 'v-scroll', onclick: function () { open(!list.classList.contains('open')); } });
+  function rows() { var f = KEY[S.sort[0]] || function (v) { return v[S.sort[0]]; }; return shown().filter(function (v) { return !S.q || [v.gene, v.id, v.on.join(' '), v.chr, v.pos, where(v), v.eff, eff(v), v.imp, v.prot, v.type].join(' ').toLowerCase().indexOf(S.q) >= 0; }).sort(function (a, b) { var p = f(a), q = f(b); return (p < q ? -1 : p > q ? 1 : 0) * S.sort[1]; }); }
+  var note = tv.node.previousElementSibling, sec2 = tv.node.closest('.section');
+  var list = el('div', { class: 'crd a-list' }, el('div', { class: 'bar' }, el('div', { class: 'hd hd2', role: 'heading', 'aria-level': '4', text: 'Mutations' }), $.q, el('button', { type: 'button', text: 'Export CSV', onclick: function () { var k = new Set(rows().map(function (v) { return v.i; })); saveCsv(tableRows(tv, function (i) { return k.has(i); }), 'new_mutations' + (S.c >= 0 ? '_' + C[S.c] : '')); } }), $.tn, $.tog), $.scroll, note && note.tagName === 'P' ? el('p', { class: 'note', text: note.textContent }) : '');
+  function open(on) { list.classList.toggle('open', on); $.tog.setAttribute('aria-expanded', String(on)); $.tog.textContent = on ? '\u25b2 Hide table' : '\u25bc Show table'; }
+  function table() {
+    var r = rows(); $.tn.textContent = pl(r.length, 'mutation');
+    $.table.replaceChildren(el('thead', {}, el('tr', {}, COLS.map(function (c) { var on = S.sort[0] === c[0]; return el('th', { class: c[2] ? 'num' : '', 'aria-sort': on ? (S.sort[1] > 0 ? 'ascending' : 'descending') : 'none' }, el('button', { type: 'button', text: c[1] + (on ? (S.sort[1] > 0 ? ' \u2191' : ' \u2193') : ''), onclick: function () { S.sort = [c[0], on ? -S.sort[1] : 1]; table(); } })); }))),
+      el('tbody', {}, r.length ? r.map(function (v) { var go = function () { S.v = v; draw(); }; return el('tr', { class: 'rw' + (v === S.v ? ' sel' : ''), tabindex: '0', 'data-i': v.i, onclick: go, onkeydown: function (e) { if (e.key === 'Enter') go(); } }, el('td', {}, el('strong', { text: v.gene }), v.id !== v.gene ? el('span', { class: 'mut', text: '  ' + v.id }) : ''), el('td', { text: v.on.length === C.length ? 'all ' + C.length : v.on.join(', ') }), el('td', { text: where(v) }), el('td', { text: v.ref + ' \u2192 ' + v.alt }), el('td', { text: eff(v) }), el('td', { class: 'nb' }, el('i', { class: 'sw', style: 'background:' + ICOL[v.imp] }), v.imp), el('td', { text: v.prot || '\u2013' }), el('td', { class: 'num', text: v.af.toFixed(2) }), el('td', { class: 'num', text: v.dp + '\u00d7' })); }) : el('tr', {}, el('td', { colspan: COLS.length, class: 'mut', text: 'No mutation matches.' }))));
+  }
+  function draw() {
+    var l = V.filter(function (v) { return inClone(v, S.c); }), snv = l.filter(function (v) { return v.snv; }).length, aa = l.filter(function (v) { return v.aa; }), every = l.filter(function (v) { return v.on.length === C.length; }).length;
+    [].forEach.call($.comps.children, function (b) { b.setAttribute('aria-current', String(+b.dataset.c === S.c)); });
+    $.title.textContent = S.c < 0 ? 'New mutations in all clones' : 'New mutations in ' + C[S.c];
+    $.lead.textContent = pl(l.length, 'new mutation') + ': ' + pl(snv, 'SNV') + ' and ' + pl(l.length - snv, 'indel') + '. ' + aa.length + (aa.length === 1 ? ' changes' : ' change') + ' a protein (HIGH or MODERATE impact)' + (every ? '; ' + every + (every === 1 ? ' is' : ' are') + ' present in all ' + C.length + ' clones.' : '.');
+    $.n.textContent = shown().length + ' of ' + l.length + ' shown'; plot(); side(); table();
+  }
+  root.append($.comps, el('div', { class: 'topline' }, $.title, $.full), $.lead, strip, el('div', { class: 'work' }, chart, $.insp, list), cap(ti.caption), cap(tv.caption));
+  ti.node.before(root); gone(ti); if (note && note.tagName === 'P') note.remove(); gone(tv);
+  if (sec2 && sec2 !== root.closest('.section') && !sec2.querySelector('p, table, img, .html-widget')) sec2.remove();   // its heading is empty now
+  S.v = first(V); open(false); draw();
+  new ResizeObserver(function () { var w = $.plot.clientWidth; if (w && Math.abs(w - $.w) > 1 && !root.dataset.print) plot(); }).observe(root);
+  var was; window.addEventListener('beforeprint', function () { was = list.classList.contains('open'); open(true); root.dataset.print = 1;   // on paper: all charts, below each other
+    $.plot.replaceChildren.apply($.plot, Object.keys(TABS).map(function (k) { return el('div', { class: 'pg' }, el('div', { class: 'hd hd3', text: TABS[k].title() + (S.c >= 0 && k !== 'impact' ? ', ' + C[S.c] : '') }), TABS[k].fig(900)); })); $.note.textContent = TABS.reads.note; });
+  window.addEventListener('afterprint', function () { delete root.dataset.print; open(was); plot(); });
+  root.api = { V: V, C: C, S: S, draw: draw, shown: shown, TABS: TABS, svg: function (k) { var o = S.tab; S.tab = k; var t = titled(TABS[k].fig(1100), figTitle()); S.tab = o; return t; }, png: png, csv: function () { return csvText(tableRows(tv)); } };
+}, true);
+</script>
+<style>
+html:not(#_) {
+  /* ---------- variant panel, same look and sizes as the RNA-seq Results tab ---------- */
+  .atgcV:not(#_) {
+    background: var(--r-tint); border: 1px solid var(--r-line); border-radius: var(--r-radius); padding: 16px 18px 18px; margin: 18px 0 30px; font-size: 16px; line-height: 1.45; container-type: inline-size;
+    [hidden] { display: none !important; }
+    .comps { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin: 0 0 20px; }
+    .comps.clones { grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); gap: 8px; }
+    .comps button { display: flex; flex-direction: column; align-items: stretch; text-align: left; background: #fff; border: 1px solid var(--r-ctl); border-radius: 8px; padding: 8px 12px; }
+    .comps button:hover { border-color: var(--r-accent); }
+    .comps button[aria-current=true] { background: color-mix(in srgb, var(--r-accent) 18%, #fff); border-color: var(--r-accent); box-shadow: inset 0 0 0 1px var(--r-accent); }
+    .comps button[aria-current=true] :is(.nm, .sml, .two) { color: var(--r-ink); }
+    .comps button[aria-current=true] .nm { font-weight: 600; }
+    .comps button > span { display: block; }
+    .nm { font-size: 15px; } .big { font-size: 23px; font-weight: 600; line-height: 1.3; color: var(--r-headink); } .comps .sml { font-size: 15px; color: var(--r-ink2); }
+    .comps .mini { display: flex; gap: 2px; height: 6px; margin: 6px 0 5px; min-width: 20px; } .mini i { border-radius: 2px; }
+    .comps .two { display: flex; flex-direction: column; font-size: 14px; color: var(--r-ink2); }
+    .topline { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+    .hd { font-size: 27.5px; font-weight: 600; line-height: 1.25; color: var(--r-headink); }
+    .hd2 { font-size: 20.5px; } .hd3 { font-size: 17px; margin: 18px 0 6px; }
+    .lead { font-size: 19.5px; line-height: 1.4; margin: 4px 0 16px; max-width: none; }
+    .crd { background: #fff; border: 1px solid var(--r-line); border-radius: var(--r-radius); padding: 14px 16px; min-width: 0; }
+    .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 0 0 12px; }
+    .bar label { font-size: 16px; font-weight: 400; margin: 0; display: inline-flex; align-items: center; gap: 6px; }
+    .bar :is(select, input) { font-size: 16px; } input[type=checkbox] { margin: 0; accent-color: var(--r-accent); width: 15px; height: 15px; }
+    button:not(.comps button, .tabs button, th button) { font-size: 14.5px; }
+    .main { border-color: var(--r-accent); color: var(--r-accent); font-weight: 600; }
+    .grp { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+    .cut { background: color-mix(in srgb, var(--r-line) 60%, #fff); border-radius: var(--r-radius); padding: 9px 12px; margin: 0 0 16px; }
+    .sw { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin-right: 7px; } label .sw { margin: 0; }
+    .mut { color: var(--r-ink2); }
+    .work { display: grid; grid-template-columns: minmax(0, 1fr) 310px; grid-template-areas: "tabs insp" "list list"; gap: 14px; align-items: start; }
+    .a-tabs { grid-area: tabs; } .insp { grid-area: insp; } .a-list { grid-area: list; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 0 22px; border-bottom: 1px solid var(--r-line); margin: 6px -16px 14px; padding: 0 16px; }
+    .tabs button { font: inherit; font-size: 16px; color: var(--r-ink2); background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 2px; margin-bottom: -1px; }
+    .tabs button[aria-selected=true] { color: var(--r-ink); font-weight: 600; border-bottom-color: var(--r-accent); }
+    .plot { position: relative; } .plot svg { display: block; max-width: 100%; height: auto; overflow: visible; }
+    .plot .mk { cursor: pointer; } .plot :is(.mk, .row):focus { outline: none; } .plot :is(.mk, .row):focus-visible { outline: 2px solid var(--r-accent); outline-offset: 2px; }
+    .plot .row:hover .back { fill: #edf3f4; fill-opacity: 1; }
+    .tip { position: absolute; z-index: 20; pointer-events: none; width: max-content; max-width: 340px; background: #fff; border: 1px solid var(--r-ctl); border-radius: 6px; padding: 8px 12px; font-size: 14px; line-height: 1.45; color: var(--r-ink2); }
+    .tip :is(b, .tn) { color: var(--r-ink); font-weight: 600; } .tip .tn { font-size: 15px; }
+    .note { font-size: 15px; line-height: 1.45; color: var(--r-ink2); max-width: none; margin: 10px 0 0; }
+    .cap { font-size: 15px; line-height: 1.45; color: var(--r-ink2); max-width: none; margin: 12px 0 0; } .cap strong { color: var(--r-ink); }
+    .call { font-size: 16px; font-weight: 600; margin: 10px 0 8px; }
+    .sml { font-size: 15px; }
+    table { width: 100%; font-size: 15px; border-collapse: collapse; }
+    table > tbody > tr > td { padding: 6px 8px !important; font-size: 15px; vertical-align: top; }
+    .kv td { border: 0 !important; padding: 3px 8px 3px 0 !important; } .kv td.mut { white-space: nowrap; } .kv td { overflow-wrap: anywhere; }
+    .on td { color: var(--r-ink2) !important; } .on .yes td { color: var(--r-ink) !important; font-weight: 600; background: color-mix(in srgb, var(--r-accent) 10%, #fff); }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; } .chips button { text-align: left; white-space: normal; }
+    .scroll { max-height: 520px; overflow: auto; border: 1px solid var(--r-line); border-radius: var(--r-radius); }
+    .scroll thead th { position: sticky; top: 0; z-index: 1; padding: 4px !important; white-space: nowrap; }
+    th button { font: inherit; font-size: 15px; font-weight: 600; background: none; border: 0; padding: 4px; color: inherit; white-space: nowrap; }
+    .num { text-align: right; } .nb { white-space: nowrap; }
+    .rw { cursor: pointer; } .rw:hover td { background: var(--r-tint); } .rw.sel td { background: color-mix(in srgb, var(--r-accent) 12%, #fff); }
+    .a-list input[type=search] { width: 250px; } .tog { margin-left: auto; }
+    .a-list:not(.open) :is(.scroll, .note) { display: none; } .a-list:not(.open) .bar { margin-bottom: 0; }
+    :is(button, .rw, .scroll):focus-visible { outline: 2px solid var(--r-accent); outline-offset: 1px; }
+    &.full { position: fixed; inset: 0; z-index: 9999; overflow: auto; margin: 0; border-radius: 0; }
+    @container (max-width: 820px) { .work { grid-template-columns: minmax(0, 1fr); grid-template-areas: "tabs" "insp" "list"; } }
+  }
+  @media print { .atgcV:not(#_) { :is(.comps, .bar:not(.a-list .bar), .tabs, .topline button, .a-list .bar > :not(.hd)) { display: none; } .scroll { max-height: none; overflow: visible; } .work { display: block; } .crd { margin-bottom: 14px; } .view, .pg, tr { break-inside: avoid; margin-bottom: 20px; } .insp { display: none; } .a-list { border: 0; padding: 0; } .scroll { border: 0; } .scroll thead th { position: static; } :is(table > tbody > tr > td, th button) { font-size: 11.5px; } table > tbody > tr > td { padding: 4px 5px !important; } i, svg { print-color-adjust: exact; -webkit-print-color-adjust: exact; } } }
+}
+</style>
+<!-- /ATGC variant panel -->
 </head>
 
 <body>
