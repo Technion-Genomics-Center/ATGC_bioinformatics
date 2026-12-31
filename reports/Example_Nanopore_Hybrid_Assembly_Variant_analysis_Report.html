@@ -25459,6 +25459,218 @@ document.addEventListener('DOMContentLoaded', function () {
   bar.appendChild(b); set(false);
 });
 </script>
+<script>
+/* Settings of the statistics panel for this report. "col", "pct", "n", "of" and "sample" are column headers of the table. */
+window.ATGC_STATS = {
+ "sample": "Sample",
+ "cards": [
+  {
+   "key": "sequencing",
+   "name": "Sequencing",
+   "col": "Reads",
+   "scale": 1000,
+   "big": "{avg} thousand",
+   "small": "reads per sample on average",
+   "title": "Reads sequenced per sample",
+   "lead": "{sum} thousand reads from {n} samples: {min} to {max} thousand per sample.",
+   "axis": "Reads, thousand",
+   "file": "nanopore_read_statistics",
+   "digits": 0
+  },
+  {
+   "key": "length",
+   "name": "Read length",
+   "file": "nanopore_read_statistics",
+   "col": "Read N50 [bp]",
+   "scale": 1000,
+   "big": "{avg} kb",
+   "small": "read N50 on average",
+   "title": "Read length per sample (N50)",
+   "lead": "Half of all sequenced bases are in reads of at least {min} to {max} kb, depending on the sample.",
+   "axis": "Read N50, kb"
+  },
+  {
+   "key": "depth",
+   "name": "Depth",
+   "file": "nanopore_read_statistics",
+   "col": "Depth (12.2 Mb genome)",
+   "digits": 0,
+   "big": "{avg}×",
+   "small": "average depth of the samples",
+   "title": "Sequencing depth per sample",
+   "lead": "Each base of the genome was read {min} to {max} times on average, depending on the sample.",
+   "axis": "Depth (×)"
+  }
+ ]
+};
+/* ATGC reports: statistics panel (cards, summary line, bar chart, CSV button) in place of the per-sample read table.
+   It reads the numbers from the table already in the page, so the analysis code does not change. Needs no other library.
+   Settings for each report type: window.ATGC_STATS (see the README). If a column is not found, the table stays as it was
+   and the browser console says which column is missing. */
+document.addEventListener('DOMContentLoaded', function () {
+  var S = window.ATGC_STATS; if (!S || document.getElementById('atgcStats')) return;
+  var COL = ['#007a99', '#e8a020', '#a04a78'], INK = '#20292e', INK2 = '#5b676e', LINE = '#e1e6e8', FONT = 'Segoe UI, Helvetica Neue, Arial, sans-serif', NS = 'http://www.w3.org/2000/svg';
+  function el(t, a) { var e = document.createElement(t); Object.keys(a || {}).forEach(function (k) { k === 'text' ? e.textContent = a[k] : e.setAttribute(k, a[k]); }); [].slice.call(arguments, 2).forEach(function (c) { if (c) e.append(c); }); return e; }
+  function svg(t, a, text) { var e = document.createElementNS(NS, t); Object.keys(a || {}).forEach(function (k) { e.setAttribute(k, a[k]); }); if (text != null) e.textContent = text; return e; }
+  function norm(s) { return String(s).replace(/\s+/g, ' ').trim().toLowerCase(); }
+  function clean(s) { var t = document.createElement('template'); t.innerHTML = String(s); return t.content.textContent.replace(/\s+/g, ' ').trim(); }
+  function num(v) { if (typeof v === 'number') return v; var m = String(v == null ? '' : v).replace(/,/g, '').match(/-?\d+(\.\d+)?/); return m ? +m[0] : NaN; }
+
+  // ---- the tables in the page: DataTables (their data is JSON) and plain HTML tables
+  var pool = [];
+  [].forEach.call(document.querySelectorAll('.datatables.html-widget'), function (w) {
+    var s = document.querySelector('script[data-for="' + w.id + '"]'), x; if (!s) return;
+    try { x = JSON.parse(s.textContent).x; } catch (e) { return; }
+    if (!x || !x.container || !Array.isArray(x.data)) return;
+    var t = document.createElement('template'); t.innerHTML = x.container;
+    var head = [].map.call(t.content.querySelectorAll('thead tr:last-child th'), function (h) { return clean(h.innerHTML); }), data = x.data;
+    if (head[0] === '' && head.length === data.length) { head = head.slice(1); data = data.slice(1); }   // row numbers
+    pool.push({ node: w, script: s, head: head, data: data, caption: x.caption ? clean(x.caption) : '' });
+  });
+  [].forEach.call(document.querySelectorAll('table'), function (t) {
+    if (t.closest('.html-widget') || !t.tHead || !t.tBodies[0]) return;
+    var head = [].map.call(t.tHead.rows[t.tHead.rows.length - 1].cells, function (c) { return clean(c.innerHTML); }), rows = [].slice.call(t.tBodies[0].rows);
+    pool.push({ node: t, head: head, data: head.map(function (_, j) { return rows.map(function (r) { return r.cells[j] ? clean(r.cells[j].innerHTML) : ''; }); }), caption: t.caption ? clean(t.caption.innerHTML) : '' });
+  });
+  function has(t, c) { return t.head.some(function (h) { return norm(h) === norm(c); }); }
+  function cols(c) { return c.parts ? c.parts.reduce(function (a, p) { return a.concat([p.pct, p.n, p.of].filter(Boolean)); }, []) : [c.col]; }
+  var bad = false;
+  S.cards.forEach(function (c) {
+    var need = cols(c).concat(S.sample);
+    c.t = pool.find(function (t) { return need.every(function (n) { return has(t, n); }); });
+    if (!c.t) { bad = true; console.warn('Statistics panel: no table with the columns ' + need.join(' | ')); }
+  });
+  if (bad) return;
+  function raw(t, c) { return t.data[t.head.findIndex(function (h) { return norm(h) === norm(c); })]; }
+  function vals(t, c) { return raw(t, c).map(num); }
+  function isPct(h) { return /\(%\)/.test(h); }
+  function frac(t) {   // R tables often hold 0.92 and show 92%
+    if (t.f == null) { var all = []; t.head.forEach(function (h, j) { if (isPct(h)) all = all.concat(t.data[j].map(num)); }); all = all.filter(isFinite); t.f = all.length && Math.max.apply(null, all) <= 1 ? 100 : 1; }
+    return t.f;
+  }
+  function pctVals(t, c) { return vals(t, c).map(function (v) { return v * (isPct(c) ? frac(t) : 1); }); }
+  function show1(t, j, i) {
+    var v = t.data[j][i]; if (v == null || v === '') return 'not available';
+    if (typeof v !== 'number') return clean(v);
+    if (isPct(t.head[j])) return (v * frac(t)).toFixed(1) + '%';
+    return Number.isInteger(v) ? v.toLocaleString('en-US') : v.toLocaleString('en-US', { maximumFractionDigits: 2 });
+  }
+
+  // ---- numbers and texts of each card
+  function fill(s, c) { return s.replace(/\{(\w+)\}/g, function (_, k) { return c.st[k]; }); }
+  S.cards.forEach(function (c) {
+    var t = c.t; c.names = raw(t, S.sample).map(clean); c.digits = c.digits == null ? 1 : c.digits;
+    c.off = S.excluded ? raw(t, S.excluded.col).map(function (v) { return norm(v) === norm(S.excluded.is); }) : c.names.map(function () { return false; });
+    if (c.parts) c.parts.forEach(function (p) { p.p = pctVals(t, p.pct); p.v = (p.n ? vals(t, p.n) : p.p.map(function (q, i) { return q / 100 * vals(t, p.of)[i]; })).map(function (v) { return v / 1e6; }); });
+    else c.v = pctVals(t, c.col).map(function (v) { return v / (c.scale || 1); });
+    var u = (c.parts ? c.parts[0].p : c.v).filter(function (v, i) { return isFinite(v) && !c.off[i]; }), sum = u.reduce(function (a, b) { return a + b; }, 0);
+    c.mean = sum / u.length;
+    var f = function (v) { return v.toLocaleString('en-US', { minimumFractionDigits: c.digits, maximumFractionDigits: c.digits }) + (c.parts || c.pct ? '%' : ''); };
+    c.st = { n: u.length, avg: f(c.mean), min: f(Math.min.apply(null, u)), max: f(Math.max.apply(null, u)), sum: Math.round(sum).toLocaleString('en-US') };
+  });
+
+  // ---- drawing
+  var ctx = document.createElement('canvas').getContext('2d');
+  function tw(s, size, bold) { ctx.font = (bold ? '600 ' : '') + size + 'px ' + FONT; return ctx.measureText(s).width; }
+  function step(max) { var r = max / 6, p = Math.pow(10, Math.floor(Math.log10(r))); return [1, 2, 2.5, 5, 10].map(function (k) { return k * p; }).find(function (s) { return s >= r; }); }
+  function fig(c, W, title) {
+    var pc = c.pct || (c.parts && c.unit.value === 'p'), P = c.parts ? c.parts.map(function (p, j) { return { name: p.name, v: pc ? p.p : p.v, col: COL[j] }; }) : [{ name: c.name, v: c.v, col: COL[0] }];
+    var ix = c.names.map(function (_, i) { return i; }), key = P[0].v; if (c.order.value === 'low') ix.sort(function (a, b) { return (isFinite(key[a]) ? key[a] : -1) - (isFinite(key[b]) ? key[b] : -1); });
+    var tot = c.names.map(function (_, i) { return P.reduce(function (a, p) { return a + (p.v[i] || 0); }, 0); }), avg = !c.parts && !c.pct && ix.length > 3;
+    var rh = ix.length > 30 ? 22 : 27, bh = Math.round(rh * .72), fs = rh < 27 ? 13 : 14, lab = Math.min(Math.max.apply(null, c.names.map(function (s) { return tw(s, 15); })), W * .35), L = Math.ceil(lab) + 12, R = 40;
+    var leg = P.length > 1 ? P.map(function (p) { return [p.name, p.col]; }) : []; if (c.off.some(Boolean)) leg.push([S.excluded.label, 'hatch']);
+    var T = (title ? 40 : 6) + (leg.length ? 32 : 0) + (avg ? 22 : 0), H = T + ix.length * rh + 58, max = pc ? 100 : Math.max.apply(null, tot.concat(1e-9)) * 1.04, st = pc ? 20 : step(max), x = function (v) { return L + v / max * (W - L - R); };
+    var s = svg('svg', { xmlns: NS, viewBox: '0 0 ' + W + ' ' + H, width: W, height: H, 'font-family': FONT, fill: INK }), id = 'h' + c.key + (title ? 'f' : '');
+    var d = svg('defs'), pat = svg('pattern', { id: id, width: 7, height: 7, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }); pat.append(svg('rect', { width: 7, height: 7, fill: '#d3e6ec' }), svg('rect', { width: 1.6, height: 7, fill: COL[0] })); d.append(pat); s.append(d);
+    if (title) s.append(svg('rect', { width: W, height: H, fill: '#fff' }), svg('text', { x: 10, y: 26, 'font-size': 19, 'font-weight': 600 }, c.title));
+    var lx = L, ly = (title ? 40 : 6) + 12; leg.forEach(function (g) { s.append(svg('rect', { x: lx, y: ly - 9, width: 11, height: 11, fill: g[1] === 'hatch' ? 'url(#' + id + ')' : g[1] }), svg('text', { x: lx + 18, y: ly + 2, 'font-size': 15 }, g[0])); lx += tw(g[0], 15) + 44; });
+    var B = T + ix.length * rh;
+    for (var v = 0; v <= max + 1e-9; v += st) { s.append(svg('line', { x1: x(v), x2: x(v), y1: T, y2: B, stroke: v ? LINE : '#ccd4d7' }), svg('text', { x: x(v), y: B + 19, 'font-size': 14, 'text-anchor': 'middle' }, (+v.toFixed(6)).toLocaleString('en-US'))); }
+    s.append(svg('text', { x: (L + W - R) / 2, y: B + 46, 'font-size': 16, 'text-anchor': 'middle' }, c.parts && !pc ? 'Reads, million' : c.axis));
+    c.rows = [];
+    ix.forEach(function (i, r) {
+      var y = T + r * rh, my = y + rh / 2, g = svg('g', { 'data-i': i }), nm = c.names[i]; while (nm.length > 4 && tw(nm, 15) > lab + 1) nm = nm.slice(0, -2) + '\u2026';
+      var back = svg('rect', { x: 0, y: y, width: W, height: rh, fill: 'transparent' }); g.append(back, svg('text', { x: L - 10, y: my + 5, 'font-size': rh < 27 ? 14 : 15, 'text-anchor': 'end' }, nm));
+      var at = 0; P.forEach(function (p, j) { var q = p.v[i]; if (!isFinite(q) || q <= 0) return; var a = x(at) + (j ? 1 : 0), b = x(at + q) - (j < P.length - 1 ? 1 : 0); at += q; g.append(svg('rect', { x: a, y: my - bh / 2, width: Math.max(b - a, .5), height: bh, fill: c.off[i] ? 'url(#' + id + ')' : p.col })); });
+      var q = P[0].v[i], t = isFinite(q) ? q.toFixed(pc ? 1 : c.digits) + (pc ? '%' : '') : 'not available', inside = isFinite(q) && x(q) - L > tw(t, fs, true) + 12, a = { x: inside ? L + 5 : x(isFinite(q) ? tot[i] : 0) + 6, y: my + 5, 'font-size': fs, 'font-weight': 600, fill: inside && !c.off[i] ? '#fff' : INK };
+      if (inside && c.off[i]) { a.stroke = '#d3e6ec'; a['stroke-width'] = 4; a['paint-order'] = 'stroke'; }
+      g.append(svg('text', a, t)); s.append(g); c.rows.push({ i: i, back: back, y: y });
+    });
+    if (avg) { var ax = x(c.mean), at2 = 'Average ' + c.st.avg; s.append(svg('line', { x1: ax, x2: ax, y1: T, y2: B, stroke: INK, 'stroke-width': 1.5, 'stroke-dasharray': '6 4', 'pointer-events': 'none' }), svg('text', { x: ax, y: T - 7, 'font-size': 14, 'text-anchor': 'middle', fill: INK2 }, at2)); }
+    return s;
+  }
+  var tip = el('div', { class: 'tip', role: 'status', hidden: '' });
+  function point(c, row, px, py) {
+    c.rows.forEach(function (r) { r.back.setAttribute('fill', r === row ? '#edf3f4' : 'transparent'); });
+    if (!row) { tip.hidden = true; return; }
+    var t = c.t; tip.replaceChildren(el('div', { class: 'tn', text: c.names[row.i] }));
+    t.head.forEach(function (h, j) { if (norm(h) === norm(S.sample)) return; tip.append(el('div', {}, el('b', { text: show1(t, j, row.i) }), ' ' + h.replace(/\s*\(%\)$/, '').replace(/_/g, ' '))); });
+    c.plot.append(tip); tip.hidden = false;
+    var w = c.plot.clientWidth; tip.style.left = Math.max(0, Math.min(px + 16, w - tip.offsetWidth - 4)) + 'px'; tip.style.top = (py + 18) + 'px';
+  }
+  function draw(c) {
+    var W = Math.max(320, c.plot.clientWidth || 900), s = fig(c, W); c.w = W; s.setAttribute('role', 'img'); s.setAttribute('tabindex', '0'); s.setAttribute('aria-label', c.title + '. ' + c.leadText + ' Use the up and down arrow keys to read each sample.');
+    tip.hidden = true; c.plot.replaceChildren(s); var cur = -1;
+    s.addEventListener('pointermove', function (e) { var g = e.target.closest('g[data-i]'), b = c.plot.getBoundingClientRect(); point(c, g && c.rows.find(function (r) { return r.i === +g.dataset.i; }), e.clientX - b.left, e.clientY - b.top); });
+    s.addEventListener('pointerleave', function () { point(c); });
+    s.addEventListener('keydown', function (e) { var d = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (e.key === 'Escape') return point(c); if (!d) return; e.preventDefault(); cur = Math.max(0, Math.min(c.rows.length - 1, cur + d)); point(c, c.rows[cur], 120, c.rows[cur].y + 10); });
+    s.addEventListener('blur', function () { point(c); });
+  }
+
+  // ---- saving
+  function save(blob, name) { var a = el('a', { download: name }); a.href = URL.createObjectURL(blob); document.body.append(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000); }
+  function svgText(c) { return new XMLSerializer().serializeToString(fig(c, 1100, true)); }
+  function png(c) {
+    return new Promise(function (ok, no) { var im = new Image(); im.onload = function () { var k = el('canvas', { width: im.width * 2, height: im.height * 2 }); k.getContext('2d').drawImage(im, 0, 0, k.width, k.height); k.toBlob(ok, 'image/png'); }; im.onerror = no; im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgText(c)); });
+  }
+  function csv(c) {
+    var t = c.t; function q(s) { s = String(s == null ? '' : s); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
+    function cell(j, i) { var v = t.data[j][i]; if (typeof v === 'number') return isPct(t.head[j]) && frac(t) === 100 ? (v * 100).toFixed(2) : v; v = clean(v == null ? '' : v); return /^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(v) ? v.replace(/,/g, '') : v; }
+    return [t.head.map(q).join(',')].concat(c.names.map(function (_, i) { return t.head.map(function (_, j) { return q(cell(j, i)); }).join(','); })).join('\r\n') + '\r\n';
+  }
+
+  // ---- the panel
+  var comps = el('div', { class: 'comps', role: 'group', 'aria-label': 'Statistics' }), root = el('div', { id: 'atgcStats' }, comps), now = 0;
+  S.cards.forEach(function (c, k) {
+    c.leadText = fill(c.lead, c);
+    c.card = el('button', { type: 'button' }, el('span', { class: 'nm', text: c.name }), el('span', { class: 'big', text: fill(c.big || '{avg}', c) }), el('span', { class: 'sml', text: fill(c.small, c) }));
+    c.card.onclick = function () { show(k); }; comps.append(c.card);
+    c.plot = el('div', { class: 'plot' }); c.order = el('select', {}, el('option', { value: 'sample', text: 'as in the experiment' }), el('option', { value: 'low', text: 'lowest first' })); c.order.onchange = function () { draw(c); };
+    var bar = el('div', { class: 'bar' }), no = (c.t.caption || S.caption || '').match(/^Table \d+/);
+    if (c.parts) { c.unit = el('select', {}, el('option', { value: 'p', text: '% of reads' }), el('option', { value: 'n', text: 'number of reads' })); c.unit.onchange = function () { draw(c); }; bar.append(el('label', {}, 'Show ', c.unit)); }
+    var b1 = el('button', { type: 'button', text: 'Save plot (SVG)' }), b2 = el('button', { type: 'button', text: 'PNG' }), b3 = el('button', { type: 'button', class: 'main', text: 'Download ' + (no ? no[0] : 'table') + ' (CSV)' });
+    b1.onclick = function () { save(new Blob([svgText(c)], { type: 'image/svg+xml' }), c.key + '.svg'); };
+    b2.onclick = function () { png(c).then(function (b) { save(b, c.key + '.png'); }); };
+    b3.onclick = function () { save(new Blob(['\ufeff' + csv(c)], { type: 'text/csv;charset=utf-8' }), (c.file || c.key + '_statistics') + '.csv'); };
+    bar.append(el('label', {}, 'Order ', c.order), el('span', { class: 'grp' }, b1, b2, b3));
+    c.view = el('div', { class: 'view' }, el('div', { class: 'hd', role: 'heading', 'aria-level': '2', text: c.title }), el('p', { class: 'lead', text: c.leadText }), el('div', { class: 'crd' }, bar, c.plot));
+    if (S.replaceSections) {   // explanations written as "• Term – text" stay, below the chart
+      var dl = el('dl'); [].forEach.call(c.t.node.closest('.section').querySelectorAll('p'), function (p) { var m = p.textContent.replace(/\s+/g, ' ').trim().match(/^•\s*(.+?)\s+–\s+(.+)$/); if (m) dl.append(el('dt', { text: m[1] }), el('dd', { text: m[2] })); });
+      if (dl.children.length) c.view.querySelector('.crd').append(dl);
+    }
+    root.append(c.view);
+  });
+  function show(k) { now = k; S.cards.forEach(function (c, j) { c.view.hidden = j !== k; c.card.setAttribute('aria-current', String(j === k)); }); draw(S.cards[k]); }
+
+  // ---- put it in the page
+  var used = S.cards.map(function (c) { return c.t; }).filter(function (t, i, a) { return a.indexOf(t) === i; }), caps = [], spot = S.replaceSections ? used[0].node.closest('.section') : used[0].node;
+  if (S.replaceFigure) { var im = [].find.call(document.querySelectorAll('.figure img'), function (m) { return (m.alt || '').indexOf(S.replaceFigure) === 0; }); if (im) { spot = im.closest('.figure'); var fc = spot.querySelector('.caption'); if (fc) caps.push(clean(fc.innerHTML)); } }
+  spot.before(root);
+  used.forEach(function (t) {
+    if (t.caption) caps.push(t.caption);
+    if (S.replaceSections) t.node.closest('.section').remove();
+    else { var p = root.previousElementSibling; if (!t.caption && p && p.tagName === 'P' && /^\s*Table \d+/.test(p.textContent)) { caps.push(clean(p.innerHTML)); p.remove(); [].forEach.call(root.querySelectorAll('.main'), function (b) { b.textContent = 'Download ' + caps[caps.length - 1].match(/^Table \d+/)[0] + ' (CSV)'; }); } t.node.remove(); }
+    if (t.script) t.script.remove();
+  });
+  if (S.replaceFigure && im) spot.remove();
+  caps.forEach(function (s) { var m = s.match(/^((?:Table|Fig(?:ure)?\.?) [\d.]+\d|(?:Table|Fig(?:ure)?\.?) \d+)[.:]?(\s.*)$/); root.append(el('p', { class: 'cap' }, m ? el('strong', { text: m[1] + '.' }) : '', m ? m[2].replace(/^\s*-/, '') : s)); });
+  show(0);
+  if (window.ResizeObserver) new ResizeObserver(function () { var c = S.cards[now], w = c.plot.clientWidth; if (w && Math.abs(w - c.w) > 1 && !root.dataset.print) draw(c); }).observe(root);
+  window.addEventListener('beforeprint', function () { root.dataset.print = 1; S.cards.forEach(function (c) { c.view.hidden = false; draw(c); }); });
+  window.addEventListener('afterprint', function () { delete root.dataset.print; show(now); });
+  root.api = { csv: function (k) { return csv(S.cards[k]); }, svg: function (k) { return svgText(S.cards[k]); }, png: function (k) { return png(S.cards[k]); } };
+}, true);   // capture: runs before the tables are drawn and the contents list is made
+</script>
 <style>
 /* ATGC analysis report - Option C: Workspace
    Grey contents panel and framed tables and figures; large text; made for interactive reports.
@@ -25641,6 +25853,8 @@ html:not(#_) {
   #atgcRes .a-genes .bar > .hd { cursor: pointer; }
   #atgcRes .a-genes:not(.open) :is(.scroll, .more) { display: none; }
   #atgcRes .a-genes:not(.open) .bar { margin-bottom: 0; }
+  #atgcRes .comps button[aria-current=true] { background: color-mix(in srgb, var(--r-accent) 18%, #fff) !important; border-color: var(--r-accent) !important; box-shadow: inset 0 0 0 1px var(--r-accent) !important; color: var(--r-ink) !important; }
+  #atgcRes .comps button[aria-current=true] * { color: inherit; }
 
   /* ---------- interactive panels, scaled ---------- */
   :is(#atgcRes,#atgcShared) { font-size: 19.5px; }
@@ -25729,6 +25943,42 @@ html:not(#_) {
   table.dataTable td.agg-grp-col { min-width: 130px; }
   :is(#atgcRes, #atgcShared) :is(.note, .lead) { max-width: none; }
   @media print { body { font-size: 13pt; } }
+}
+
+html:not(#_) {
+  /* ---------- statistics panel, same look and sizes as the RNA-seq Results tab ---------- */
+  #atgcStats { background: var(--r-tint); border: 1px solid var(--r-line); border-radius: var(--r-radius); padding: 16px 18px 18px; margin: 18px 0 30px; font-size: 16px; line-height: 1.45; }
+  #atgcStats .comps { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin: 0 0 20px; }
+  #atgcStats .comps button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; background: #fff; border: 1px solid var(--r-ctl); border-radius: 8px; padding: 9px 14px; }
+  #atgcStats .comps button:hover { border-color: var(--r-accent); }
+  #atgcStats .comps button[aria-current=true] { background: color-mix(in srgb, var(--r-accent) 18%, #fff); border-color: var(--r-accent); box-shadow: inset 0 0 0 1px var(--r-accent); }
+  #atgcStats .comps button[aria-current=true] :is(.nm, .sml) { color: var(--r-ink); }
+  #atgcStats .comps button[aria-current=true] .nm { font-weight: 600; }
+  #atgcStats .comps span { display: block; }
+  #atgcStats .nm { font-size: 15px; }
+  #atgcStats .big { font-size: 23px; font-weight: 600; line-height: 1.3; color: var(--r-headink); }
+  #atgcStats .sml { font-size: 15px; color: var(--r-ink2); }
+  #atgcStats .hd { font-size: 27.5px; font-weight: 600; line-height: 1.25; color: var(--r-headink); }
+  #atgcStats .lead { font-size: 19.5px; line-height: 1.4; margin: 4px 0 16px; max-width: none; }
+  #atgcStats .crd { background: #fff; border: 1px solid var(--r-line); border-radius: var(--r-radius); padding: 16px; }
+  #atgcStats .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin: 0 0 12px; }
+  #atgcStats .bar label { font-size: 16px; font-weight: 400; margin: 0; }
+  #atgcStats .bar select { font-size: 16px; }
+  #atgcStats .bar button { font-size: 14.5px; }
+  #atgcStats .bar .main { border-color: var(--r-accent); color: var(--r-accent); font-weight: 600; }
+  #atgcStats .grp { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+  #atgcStats button:focus-visible { outline: 2px solid var(--r-accent); outline-offset: 2px; }
+  #atgcStats dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 10px 0 0; padding-top: 14px; border-top: 1px solid var(--r-line); font-size: 15px; color: var(--r-ink2); }
+  #atgcStats dt { font-weight: 600; color: var(--r-ink); } #atgcStats dd { margin: 0; }
+  @media (max-width: 700px) { #atgcStats dl { grid-template-columns: 1fr; gap: 0; } #atgcStats dd { margin-bottom: 8px; } }
+  #atgcStats .plot { position: relative; }
+  #atgcStats .plot svg { display: block; max-width: 100%; height: auto; overflow: visible; }
+  #atgcStats .plot svg:focus { outline: none; } #atgcStats .plot svg:focus-visible { outline: 2px solid var(--r-accent); outline-offset: 3px; }
+  #atgcStats .tip { position: absolute; z-index: 20; pointer-events: none; width: max-content; max-width: 420px; background: #fff; border: 1px solid var(--r-ctl); border-radius: 6px; padding: 8px 12px; font-size: 14px; line-height: 1.45; color: var(--r-ink2); }
+  #atgcStats .tip :is(b, .tn) { color: var(--r-ink); font-weight: 600; } #atgcStats .tip .tn { font-size: 15px; margin-bottom: 2px; }
+  #atgcStats [hidden] { display: none !important; }
+  #atgcStats .cap { font-size: 15px; line-height: 1.45; color: var(--r-ink2); max-width: none; margin: 12px 0 0; } #atgcStats .cap strong { color: var(--r-ink); }
+  @media print { #atgcStats :is(.comps, .bar) { display: none; } #atgcStats .view { break-inside: avoid; margin-bottom: 24px; } }
 }
 </style>
 </head>
